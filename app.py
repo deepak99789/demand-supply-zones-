@@ -1172,6 +1172,8 @@ if "combo_results" in st.session_state:
         c3.metric("Win Rate", f"{winrate:.1f}%")
         c4.metric("Zones Shown", f"{len(zones_filtered)} / {len(result.all_zones)}")
 
+        # Keep Plotly available in the chart-rendering scope.
+        import plotly.graph_objects as go
         fig = go.Figure()
         fig.add_trace(
             go.Candlestick(
