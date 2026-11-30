@@ -424,11 +424,19 @@ with settings_box:
             help="Sirf wahi zones dikhao jinka legout candle count is value ke barabar ho.",
         )
 
-    row2c_c1, row2c_c2 = st.columns([1.2, 1.8])
+    row2c_c1, row2c_c2, row2c_c3 = st.columns([1.2, 1.8, 1.5])
     with row2c_c1:
         max_base_count = st.selectbox("Max Base Candles", [1, 2, 3], index=2)
     with row2c_c2:
         proximal_method = st.selectbox("Zone Boundary", ["Wick to Wick", "Wick to Body"], index=0)
+    with row2c_c3:
+        tr_atr_validation_on = st.checkbox(
+            "TR/ATR Validation", value=False,
+            help=(
+                "ON: Har Base candle ka ATR > TR hona chahiye; "
+                "Leg-in aur first Leg-out candle ka TR > ATR hona chahiye."
+            ),
+        )
 
     candle_behind_legin = st.checkbox(
         "Candle Behind Leg-in (Max 50% Overlap)", value=False,
@@ -989,8 +997,92 @@ if trigger_scan:
                 df = df.iloc[:-1].copy()
 
             try:
-                from pattern_engine import run_full_pipeline
-                result = run_full_pipeline(df, **pipeline_kwargs)
+                if tr_atr_validation_on:
+                    from pattern_engine import detect_patterns, wilder_atr, track_zones
+
+                    detected = detect_patterns(
+                        df,
+                        base_count_filter=pipeline_kwargs["base_count_filter"],
+                        max_base_count=pipeline_kwargs["max_base_count"],
+                        proximal_method=pipeline_kwargs["proximal_method"],
+                        legin_body_min=pipeline_kwargs["legin_body_min"],
+                        base_body_max=pipeline_kwargs["base_body_max"],
+                        legout_body_min=pipeline_kwargs["legout_body_min"],
+                        base_range_max_legin=pipeline_kwargs["base_range_max_legin"],
+                        legin_to_base_range_ratio=pipeline_kwargs["legin_to_base_range_ratio"],
+                        legout_to_legin_range_ratio=pipeline_kwargs["legout_to_legin_range_ratio"],
+                        legout_must_respect_base_distal=pipeline_kwargs["legout_must_respect_base_distal"],
+                        legout_open_beyond_proximal_base_close=pipeline_kwargs["legout_open_beyond_proximal_base_close"],
+                        candle_behind_legin=pipeline_kwargs["candle_behind_legin"],
+                    )
+                    atr_values = wilder_atr(df, pipeline_kwargs["atr_length"])
+                    previous_close = df["Close"].shift(1)
+                    true_range = pd.concat(
+                        [
+                            df["High"] - df["Low"],
+                            (df["High"] - previous_close).abs(),
+                            (df["Low"] - previous_close).abs(),
+                        ],
+                        axis=1,
+                    ).max(axis=1)
+
+                    # Validate each detected pattern before zone tracking.
+                    pattern_flags = [
+                        "is_RBD", "is_DBD", "is_DBR", "is_RBR",
+                        "rbd_2base", "rbd_3base", "rbd_ext",
+                        "dbd_2base", "dbd_3base", "dbd_ext",
+                        "dbr_2base", "dbr_3base", "dbr_ext",
+                        "rbr_2base", "rbr_3base", "rbr_ext",
+                    ]
+                    for signal_idx in range(len(detected)):
+                        pattern_name = str(detected["selected_pattern"].iloc[signal_idx])
+                        if not pattern_name:
+                            continue
+                        base_count = int(detected["selected_base_count"].iloc[signal_idx])
+                        legout_count = int(detected["selected_legout_count"].iloc[signal_idx])
+                        first_legout_idx = signal_idx - legout_count + 1
+                        last_base_idx = first_legout_idx - 1
+                        first_base_idx = last_base_idx - base_count + 1
+                        legin_idx = first_base_idx - 1
+                        base_indices = range(first_base_idx, last_base_idx + 1)
+
+                        valid_indices = [legin_idx, first_legout_idx, *base_indices]
+                        valid = (
+                            legin_idx >= 0
+                            and first_legout_idx >= 0
+                            and all(
+                                pd.notna(true_range.iloc[k]) and pd.notna(atr_values.iloc[k])
+                                for k in valid_indices
+                            )
+                        )
+                        if valid:
+                            valid = all(
+                                float(atr_values.iloc[k]) > float(true_range.iloc[k])
+                                for k in base_indices
+                            )
+                        if valid:
+                            valid = (
+                                float(true_range.iloc[legin_idx]) > float(atr_values.iloc[legin_idx])
+                                and float(true_range.iloc[first_legout_idx]) > float(atr_values.iloc[first_legout_idx])
+                            )
+                        if not valid:
+                            for flag in pattern_flags:
+                                detected.iat[signal_idx, detected.columns.get_loc(flag)] = False
+                            detected.iat[signal_idx, detected.columns.get_loc("selected_base_count")] = 0
+                            detected.iat[signal_idx, detected.columns.get_loc("selected_legout_count")] = 0
+                            detected.iat[signal_idx, detected.columns.get_loc("selected_pattern")] = ""
+
+                    result = track_zones(
+                        detected,
+                        atr_values,
+                        pipeline_kwargs["atr_multiplier"],
+                        pipeline_kwargs["rr_target"],
+                        pipeline_kwargs["pre_entry_mult"],
+                        validation_checklist=pipeline_kwargs["validation_checklist"],
+                    )
+                else:
+                    from pattern_engine import run_full_pipeline
+                    result = run_full_pipeline(df, **pipeline_kwargs)
             except Exception as exc:
                 skipped.append(f"{tkr} [{itv}] — detection error: {type(exc).__name__}")
                 continue
@@ -1016,6 +1108,7 @@ if trigger_scan:
     st.session_state["rr_target"] = rr_target
     st.session_state["validation_checklist_on"] = validation_checklist_on
     st.session_state["scan_candle_behind_legin"] = candle_behind_legin
+    st.session_state["scan_tr_atr_validation"] = tr_atr_validation_on
     st.session_state["scan_legin_base_range_filter"] = legin_base_range_filter
     st.session_state["scan_validation_checklist"] = validation_checklist_on
     st.session_state["scan_legout_open_filter"] = legout_open_beyond_proximal_base_close
