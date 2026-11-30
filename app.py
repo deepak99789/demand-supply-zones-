@@ -402,7 +402,18 @@ with settings_box:
     with row2_c3:
         atr_multiplier = st.number_input("ATR Multiplier", min_value=0.0, value=0.35, step=0.05)
     with row2_c4:
-        rr_target = st.number_input("Risk:Reward", min_value=0.1, value=3.0, step=0.1)
+        rr_choice = st.selectbox(
+            "Risk:Reward",
+            ["1:1", "1:2", "1:3", "1:4", "1:5", "Custom"],
+            index=2,
+            help="Selected ratio is used to calculate zone targets during the next scan.",
+        )
+        if rr_choice == "Custom":
+            rr_target = st.number_input(
+                "Custom RR (1:X)", min_value=0.1, value=3.0, step=0.1
+            )
+        else:
+            rr_target = float(rr_choice.split(":")[1])
     with row2_c5:
         pre_entry_mult = st.number_input("Alert Dist (x ATR)", min_value=0.0, value=1.5, step=0.1)
     with row2_c6:
