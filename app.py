@@ -1258,11 +1258,6 @@ if "combo_results" in st.session_state:
                     continue
                 if legout_count_filter != "All" and z.legout_count != int(legout_count_filter):
                     continue
-                risk_distance = abs(float(z.proximal) - float(z.distal))
-                reward_distance = abs(float(z.target) - float(z.proximal))
-                rr_multiple = reward_distance / risk_distance if risk_distance > 0 else None
-                rr_display = f"1:{rr_multiple:.2f}" if rr_multiple is not None else "-"
-
                 rows.append({
                     "_combo_key": (tkr, itv),
                     "_zone_index": zone_index,
@@ -1276,7 +1271,6 @@ if "combo_results" in st.session_state:
                     "Proximal": round(z.proximal, 4),
                     "Distal": round(z.distal, 4),
                     "Target": round(z.target, 4),
-                    "Risk:Reward": rr_display,
                     "Status": zone_display_status(z),
                 })
         if rows:
@@ -1298,9 +1292,9 @@ if "combo_results" in st.session_state:
             # Click the TICKER button (for example GBPAUD=X) to open that zone's popup chart.
             visible_columns = [
                 "Ticker", "Interval", "Pattern", "Type", "Base Count",
-                "Legout Count", "Start", "Proximal", "Distal", "Target", "Risk:Reward", "Status",
+                "Legout Count", "Start", "Proximal", "Distal", "Target", "Status",
             ]
-            column_widths = [1.15, 0.55, 0.55, 0.55, 0.45, 0.55, 1.25, 0.75, 0.75, 0.75, 0.85, 0.65]
+            column_widths = [1.15, 0.55, 0.55, 0.55, 0.45, 0.55, 1.25, 0.75, 0.75, 0.75, 0.65]
             header_cols = st.columns(column_widths)
             for col, label in zip(header_cols, visible_columns):
                 col.markdown(f"**{label}**")
