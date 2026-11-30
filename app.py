@@ -74,9 +74,10 @@ PERIOD_BY_INTERVAL = {
 }
 
 STATUS_LABELS = {
-    "Fresh Zone": "active",
-    "SL Zone": "sl",
-    "Target Zone": "tp",
+    "Fresh Zone": "FRESH",
+    "Active Zone": "ACTIVE",
+    "SL Zone": "SL",
+    "Target Zone": "TARGET",
 }
 
 # ==========================================================================
@@ -303,7 +304,7 @@ with settings_box:
     with row1_c3:
         status_choice = st.multiselect(
             "🎯 Zone Status Filter",
-            options=["All", "Fresh Zone", "SL Zone", "Target Zone"],
+            options=["All", "Fresh Zone", "Active Zone", "SL Zone", "Target Zone"],
             default=["All"],
         )
     # Market-specific timeframe choices requested for the dashboard.
@@ -401,7 +402,18 @@ with settings_box:
     with row2_c3:
         atr_multiplier = st.number_input("ATR Multiplier", min_value=0.0, value=0.35, step=0.05)
     with row2_c4:
-        rr_target = st.number_input("Risk:Reward", min_value=0.1, value=3.0, step=0.1)
+        rr_choice = st.selectbox(
+            "Risk:Reward",
+            ["1:1", "1:2", "1:3", "1:4", "1:5", "Custom"],
+            index=2,
+            help="Selected ratio is used to calculate zone targets during the next scan.",
+        )
+        if rr_choice == "Custom":
+            rr_target = st.number_input(
+                "Custom RR (1:X)", min_value=0.1, value=3.0, step=0.1
+            )
+        else:
+            rr_target = float(rr_choice.split(":")[1])
     with row2_c5:
         pre_entry_mult = st.number_input("Alert Dist (x ATR)", min_value=0.0, value=1.5, step=0.1)
     with row2_c6:
@@ -1134,6 +1146,7 @@ if "combo_results" in st.session_state:
 
     total_zones_all = 0
     total_fresh_all = 0
+    total_active_all = 0
     total_sl_all = 0
     total_tp_all = 0
     for data in combo_results.values():
@@ -1143,7 +1156,10 @@ if "combo_results" in st.session_state:
                 continue
             total_zones_all += 1
             if z.status == "active":
-                total_fresh_all += 1
+                if z.activated:
+                    total_active_all += 1
+                else:
+                    total_fresh_all += 1
             elif z.status == "sl":
                 total_sl_all += 1
             elif z.status == "tp":
@@ -1156,12 +1172,13 @@ if "combo_results" in st.session_state:
     st.markdown(summary_title)
     resolved_total_all = total_sl_all + total_tp_all
     overall_winrate = (total_tp_all / resolved_total_all * 100.0) if resolved_total_all else 0.0
-    s1, s2, s3, s4, s5 = st.columns(5)
+    s1, s2, s3, s4, s5, s6 = st.columns(6)
     s1.metric("Total Zones Detected", total_zones_all)
     s2.metric("🟡 Fresh Zones", total_fresh_all)
-    s3.metric("🔴 SL Hit", total_sl_all)
-    s4.metric("🟢 Target Hit", total_tp_all)
-    s5.metric("🏆 Win Rate", f"{overall_winrate:.1f}%", help="Target Hit ÷ (Target Hit + SL Hit) × 100. Fresh/Active zones is not included.")
+    s3.metric("🔵 Active Zones", total_active_all)
+    s4.metric("🔴 SL Hit", total_sl_all)
+    s5.metric("🟢 Target Hit", total_tp_all)
+    s6.metric("🏆 Win Rate", f"{overall_winrate:.1f}%", help="Target Hit ÷ (Target Hit + SL Hit) × 100. Fresh/Active zones is not included.")
 
     dc = st.container()
     with dc:
@@ -1174,7 +1191,7 @@ if "combo_results" in st.session_state:
 
         zones_filtered = [
             z for z in result.all_zones
-            if z.status in allowed_status
+            if zone_display_status(z) in allowed_status
             and (legout_count_filter == "All" or z.legout_count == int(legout_count_filter))
         ]
 
@@ -1237,10 +1254,15 @@ if "combo_results" in st.session_state:
             r = data["result"]
             d = data["df"]
             for zone_index, z in enumerate(r.all_zones):
-                if z.status not in allowed_status:
+                if zone_display_status(z) not in allowed_status:
                     continue
                 if legout_count_filter != "All" and z.legout_count != int(legout_count_filter):
                     continue
+                risk_distance = abs(float(z.proximal) - float(z.distal))
+                reward_distance = abs(float(z.target) - float(z.proximal))
+                rr_multiple = reward_distance / risk_distance if risk_distance > 0 else None
+                rr_display = f"1:{rr_multiple:.2f}" if rr_multiple is not None else "-"
+
                 rows.append({
                     "_combo_key": (tkr, itv),
                     "_zone_index": zone_index,
@@ -1254,6 +1276,7 @@ if "combo_results" in st.session_state:
                     "Proximal": round(z.proximal, 4),
                     "Distal": round(z.distal, 4),
                     "Target": round(z.target, 4),
+                    "Risk:Reward": rr_display,
                     "Status": zone_display_status(z),
                 })
         if rows:
@@ -1275,14 +1298,15 @@ if "combo_results" in st.session_state:
             # Click the TICKER button (for example GBPAUD=X) to open that zone's popup chart.
             visible_columns = [
                 "Ticker", "Interval", "Pattern", "Type", "Base Count",
-                "Legout Count", "Start", "Proximal", "Distal", "Target", "Status",
+                "Legout Count", "Start", "Proximal", "Distal", "Target", "Risk:Reward", "Status",
             ]
-            header_cols = st.columns([1.15, 0.55, 0.55, 0.55, 0.45, 0.55, 1.25, 0.75, 0.75, 0.75, 0.65])
+            column_widths = [1.15, 0.55, 0.55, 0.55, 0.45, 0.55, 1.25, 0.75, 0.75, 0.75, 0.85, 0.65]
+            header_cols = st.columns(column_widths)
             for col, label in zip(header_cols, visible_columns):
                 col.markdown(f"**{label}**")
 
             for display_row, (_, record) in enumerate(table_df.iterrows()):
-                row_cols = st.columns([1.15, 0.55, 0.55, 0.55, 0.45, 0.55, 1.25, 0.75, 0.75, 0.75, 0.65])
+                row_cols = st.columns(column_widths)
                 selected_combo_key = record["_combo_key"]
                 selected_zone_index = int(record["_zone_index"])
                 selected_ticker = str(record["Ticker"])
