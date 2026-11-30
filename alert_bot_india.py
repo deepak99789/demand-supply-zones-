@@ -340,6 +340,7 @@ def main():
                     legout_must_respect_base_distal=True,
                     legin_must_strictly_exceed_base=True,
                     legout_open_within_legin_range=True,
+                    candle_behind_legin=True,
                     telegram_first_legout_only_rules=True,
                     telegram_fast_scan=True,
                 )
