@@ -12,6 +12,7 @@ import base64
 import math
 import datetime as dt
 import time
+import gc
 from alert_common import ALERT_ICONS
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -849,7 +850,7 @@ def _resample_custom_timeframe(df: pd.DataFrame, ticker: str, interval: str) -> 
     return result.dropna()
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=300, max_entries=32, show_spinner=False)
 def fetch_data(tkr: str, itv: str, per: str) -> pd.DataFrame:
     if itv in CUSTOM_INTERVAL_MINUTES:
         # Yahoo and the shared Forex provider supply real 5-minute candles;
@@ -906,11 +907,23 @@ if trigger_scan:
         st.error("Kam se kam ek timeframe select karein.")
         st.stop()
 
+    # Release the previous scan's retained DataFrames/results before starting a new scan.
+    previous_results = st.session_state.pop("combo_results", None)
+    if previous_results is not None:
+        del previous_results
+        gc.collect()
+
     combo_results = {}
     skipped = []
     downgraded = []
     scan_jobs = [(tkr, itv) for tkr in final_tickers for itv in final_intervals]
     total_combos = len(scan_jobs)
+    if total_combos > 100:
+        st.warning(
+            f"⚠️ Aapne {total_combos:,} ticker/timeframe combinations select kiye hain. "
+            "Isse memory usage badh sakta hai aur scan ko kaafi samay lag sakta hai. "
+            "Kam combinations select karne se resource usage kam rahega."
+        )
     progress = st.progress(0, text="Fetching & scanning...")
     done = 0
 
