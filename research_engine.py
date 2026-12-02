@@ -238,7 +238,7 @@ def summarize_trades(trades: pd.DataFrame) -> dict:
     if "entry_time" in closed.columns:
         closed = closed.sort_values("entry_time")
     if closed.empty:
-        return {"trades": 0, "wins": 0, "losses": 0, "win_rate_pct": np.nan,
+        return {"trades": 0, "wins": 0, "losses": 0, "timeouts": 0, "win_rate_pct": np.nan,
                 "net_r": 0.0, "profit_factor": np.nan, "expectancy_r": np.nan,
                 "max_drawdown_r": 0.0}
     r = pd.to_numeric(closed["r_multiple"], errors="coerce").fillna(0.0)
