@@ -252,7 +252,8 @@ def summarize_trades(trades: pd.DataFrame) -> dict:
 
 
 def run_backtest(frame: pd.DataFrame, symbol: str, market: str, timeframe: str,
-                 rr_values=(1.0, 2.0, 3.0), config: DetectionConfig | None = None):
+                 rr_values=(1.0, 2.0, 3.0), config: DetectionConfig | None = None,
+                 max_holding_bars: int = 500):
     zones = detect_zones(frame, config)
     if zones.empty:
         return zones, pd.DataFrame(), pd.DataFrame()
