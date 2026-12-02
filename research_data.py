@@ -73,12 +73,17 @@ def fetch_timeframe(symbol: str, timeframe: str, market: str,
         return pd.DataFrame(), "Unsupported timeframe"
     if timeframe in INTRADAY_TIMEFRAMES:
         source = _download_cached(symbol, "5m", intraday_period)
+        used_period = intraday_period
+        if source.empty and intraday_period in {"3mo", "6mo"}:
+            # Yahoo limits 5-minute history; retry a provider-safe shorter window.
+            source = _download_cached(symbol, "5m", "1mo")
+            used_period = "1mo fallback (Yahoo intraday history limit)"
         if source.empty:
             return source, "Yahoo Finance returned no 5-minute history"
         minutes = int(timeframe[:-1])
         offset = {"India": "9h15min", "USA": "9h30min"}.get(market)
         result = _resample_ohlcv(source, f"{minutes}min", offset)
-        return result, f"Aggregated from 5-minute data; source history: {intraday_period}"
+        return result, f"Aggregated from 5-minute data; source history: {used_period}"
     daily = _download_cached(symbol, "1d", daily_period)
     if daily.empty:
         return daily, "Yahoo Finance returned no daily history"
