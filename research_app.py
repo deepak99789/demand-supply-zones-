@@ -182,10 +182,11 @@ if results:
             net_r=("net_r", "sum"),
             wins=("wins", "sum"),
             losses=("losses", "sum"),
+            timeouts=("timeouts", "sum"),
         )
         totals["win_rate_pct"] = np.where(
-            (totals["wins"] + totals["losses"]) > 0,
-            totals["wins"] / (totals["wins"] + totals["losses"]) * 100, np.nan
+            (totals["wins"] + totals["losses"] + totals["timeouts"]) > 0,
+            totals["wins"] / (totals["wins"] + totals["losses"] + totals["timeouts"]) * 100, np.nan
         )
         cols = st.columns(4)
         for col, pattern in zip(cols, PATTERNS):
