@@ -1342,6 +1342,61 @@ if "combo_results" in st.session_state:
                 ts = ts.tz_convert("UTC").tz_localize(None)
             return ts
 
+        import numpy as np
+
+        # Possible RR measures the best favorable excursion after zone entry.
+        # SL zones are measured only up to the candle before SL; TP/active zones
+        # continue to the latest available candle so movement beyond target counts.
+        _possible_rr_arrays = {}
+
+        def possible_rr_label(df_c, z):
+            if not z.activated:
+                return "0"
+
+            cache_key = id(df_c)
+            if cache_key not in _possible_rr_arrays:
+                _possible_rr_arrays[cache_key] = (
+                    df_c["High"].to_numpy(dtype=float),
+                    df_c["Low"].to_numpy(dtype=float),
+                )
+            highs, lows = _possible_rr_arrays[cache_key]
+
+            first_bar = max(0, int(z.trigger_bar) + 1)
+            last_bar = len(df_c) - 1
+            if z.status == "sl":
+                # Do not count a favorable extreme from the same candle that
+                # hit SL because OHLC data cannot establish intrabar ordering.
+                last_bar = min(last_bar, int(z.end_bar) - 1)
+            if last_bar < first_bar:
+                return "0"
+
+            entry = float(z.proximal)
+            risk = abs(float(z.proximal) - float(z.distal))
+            if not math.isfinite(risk) or risk <= 0:
+                return "0"
+
+            window_highs = highs[first_bar:last_bar + 1]
+            window_lows = lows[first_bar:last_bar + 1]
+            if z.is_supply:
+                entered = (window_highs > entry) & (window_lows <= entry)
+            else:
+                entered = (window_lows < entry) & (window_highs >= entry)
+
+            entry_offsets = np.flatnonzero(entered)
+            if len(entry_offsets) == 0:
+                return "0"
+            entered_bar = first_bar + int(entry_offsets[0])
+
+            if z.is_supply:
+                best_price = float(np.nanmin(lows[entered_bar:last_bar + 1]))
+                achieved_r = (entry - best_price) / risk
+            else:
+                best_price = float(np.nanmax(highs[entered_bar:last_bar + 1]))
+                achieved_r = (best_price - entry) / risk
+
+            rr_level = min(15, max(0, int(math.floor(achieved_r + 1e-9))))
+            return f"1:{rr_level}" if rr_level >= 1 else "0"
+
         rows = []
         for (tkr, itv), data in combo_results.items():
             r = data["result"]
@@ -1364,6 +1419,7 @@ if "combo_results" in st.session_state:
                     "Proximal": round(z.proximal, 4),
                     "Distal": round(z.distal, 4),
                     "Target": round(z.target, 4),
+                    "Possible RR": possible_rr_label(d, z),
                     "Status": zone_display_status(z),
                 })
         if rows:
@@ -1385,9 +1441,9 @@ if "combo_results" in st.session_state:
             # Click the TICKER button (for example GBPAUD=X) to open that zone's popup chart.
             visible_columns = [
                 "Ticker", "Interval", "Pattern", "Type", "Base Count",
-                "Legout Count", "Start", "Proximal", "Distal", "Target", "Status",
+                "Legout Count", "Start", "Proximal", "Distal", "Target", "Possible RR", "Status",
             ]
-            column_widths = [1.15, 0.55, 0.55, 0.55, 0.45, 0.55, 1.25, 0.75, 0.75, 0.75, 0.65]
+            column_widths = [1.15, 0.55, 0.55, 0.55, 0.45, 0.55, 1.25, 0.75, 0.75, 0.75, 0.75, 0.65]
             header_cols = st.columns(column_widths)
             for col, label in zip(header_cols, visible_columns):
                 col.markdown(f"**{label}**")
