@@ -259,7 +259,7 @@ def run_backtest(frame: pd.DataFrame, symbol: str, market: str, timeframe: str,
     trade_rows = []
     for zone in zones.to_dict("records"):
         for rr in rr_values:
-            result = simulate_zone(frame, zone, float(rr))
+            result = simulate_zone(frame, zone, float(rr), max_holding_bars=max_holding_bars)
             trade_rows.append({
                 "market": market, "symbol": symbol, "timeframe": timeframe,
                 **zone, "rr_target": float(rr), **result,
