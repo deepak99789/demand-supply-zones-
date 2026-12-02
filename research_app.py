@@ -41,7 +41,7 @@ selected_timeframes = st.sidebar.multiselect(
     "Timeframes", TIMEFRAME_OPTIONS, default=["15m", "60m", "240m", "1d"]
 )
 selected_rr = st.sidebar.multiselect("Risk : Reward targets", [1.0, 1.5, 2.0, 3.0], default=[1.0, 2.0, 3.0])
-history_intraday = st.sidebar.selectbox("Intraday history", ["5d", "1mo", "3mo", "6mo"], index=2)
+history_intraday = st.sidebar.selectbox("Intraday history", ["5d", "1mo", "60d"], index=2)
 history_daily = st.sidebar.selectbox("Daily / weekly / monthly history", ["1y", "2y", "5y", "10y", "max"], index=2)
 all_symbols = st.sidebar.checkbox("Scan complete selected market universe", value=False)
 symbol_limit = st.sidebar.slider("Symbols per market (when full scan is OFF)", 1, 50, 10)
@@ -99,7 +99,7 @@ if run:
                         continue
                     zones, trades, summaries = run_backtest(
                         data, symbol, market, timeframe,
-                        rr_values=selected_rr, config=config,
+                        rr_values=selected_rr, config=config, max_holding_bars=int(max_hold),
                     )
                     if not zones.empty:
                         z = zones.copy()
@@ -111,9 +111,11 @@ if run:
                         # Apply estimated round-trip cost in R units, without changing gross SL/TP labels.
                         t = trades.copy()
                         t["cost_bps"] = float(cost_bps)
+                        entry_prices = pd.to_numeric(t.get("entry", pd.Series(np.nan, index=t.index)), errors="coerce")
+                        widths = pd.to_numeric(t["zone_width"], errors="coerce")
                         t["cost_r"] = np.where(
-                            t["entry"].notna() & t["zone_width"].gt(0),
-                            (t["entry"].abs() * float(cost_bps) / 10000.0) / t["zone_width"],
+                            entry_prices.notna() & widths.gt(0),
+                            (entry_prices.abs() * float(cost_bps) / 10000.0) / widths,
                             0.0,
                         )
                         has_entry = t["entry_time"].notna()
