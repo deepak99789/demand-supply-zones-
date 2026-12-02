@@ -235,6 +235,8 @@ def summarize_trades(trades: pd.DataFrame) -> dict:
                 "net_r": 0.0, "profit_factor": np.nan, "expectancy_r": np.nan,
                 "max_drawdown_r": 0.0}
     closed = trades[trades["outcome"].isin(["TP", "SL", "TIME_EXIT"])].copy()
+    if "entry_time" in closed.columns:
+        closed = closed.sort_values("entry_time")
     if closed.empty:
         return {"trades": 0, "wins": 0, "losses": 0, "win_rate_pct": np.nan,
                 "net_r": 0.0, "profit_factor": np.nan, "expectancy_r": np.nan,
@@ -242,10 +244,11 @@ def summarize_trades(trades: pd.DataFrame) -> dict:
     r = pd.to_numeric(closed["r_multiple"], errors="coerce").fillna(0.0)
     wins = int((closed["outcome"] == "TP").sum())
     losses = int((closed["outcome"] == "SL").sum())
+    timeouts = int((closed["outcome"] == "TIME_EXIT").sum())
     gross_profit = float(r[r > 0].sum())
     gross_loss = abs(float(r[r < 0].sum()))
     pf = gross_profit / gross_loss if gross_loss > 0 else (math.inf if gross_profit > 0 else np.nan)
-    return {"trades": int(len(closed)), "wins": wins, "losses": losses,
+    return {"trades": int(len(closed)), "wins": wins, "losses": losses, "timeouts": timeouts,
             "win_rate_pct": wins / len(closed) * 100,
             "net_r": float(r.sum()), "profit_factor": pf,
             "expectancy_r": float(r.mean()), "max_drawdown_r": _max_drawdown(r)}
