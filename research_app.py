@@ -41,7 +41,7 @@ selected_timeframes = st.sidebar.multiselect(
     "Timeframes", TIMEFRAME_OPTIONS, default=["15m", "60m", "240m", "1d"]
 )
 selected_rr = st.sidebar.multiselect("Risk : Reward targets", [1.0, 1.5, 2.0, 3.0], default=[1.0, 2.0, 3.0])
-history_intraday = st.sidebar.selectbox("Intraday history", ["5d", "1mo", "60d"], index=2)
+history_intraday = st.sidebar.selectbox("Intraday history", ["5d", "1mo", "3mo"], index=1)
 history_daily = st.sidebar.selectbox("Daily / weekly / monthly history", ["1y", "2y", "5y", "10y", "max"], index=2)
 all_symbols = st.sidebar.checkbox("Scan complete selected market universe", value=False)
 symbol_limit = st.sidebar.slider("Symbols per market (when full scan is OFF)", 1, 50, 10)
@@ -53,17 +53,12 @@ base_range_atr = st.sidebar.slider("Maximum total base range (ATR)", 0.5, 5.0, 2
 max_hold = st.sidebar.number_input("Maximum holding bars", min_value=20, max_value=5000, value=500, step=20)
 
 st.markdown("### Pattern definitions")
-st.markdown(
-    "- **RBR / DBR:** Demand zones (long)
-"
-    "- **RBD / DBD:** Supply zones (short)
-"
-    "- Base: 1–N compact candles; leg-in measured over the three candles before base; "
-    "leg-out requires an ATR-sized candle closing beyond the base.
-"
-    "- Zone proximal uses the base candle bodies; distal uses the full base wick range. "
-    "Entry is the first retest of proximal; SL is distal; targets are fixed R multiples."
-)
+st.markdown(""" 
+- **RBR / DBR:** Demand zones (long)
+- **RBD / DBD:** Supply zones (short)
+- Base: 1–N compact candles; leg-in measured over the three candles before base; leg-out requires an ATR-sized candle closing beyond the base.
+- Zone proximal uses the base candle bodies; distal uses the full base wick range. Entry is the first retest of proximal; SL is distal; targets are fixed R multiples.
+""")
 
 run = st.button("▶ Run backtest", type="primary", disabled=not (selected_markets and selected_timeframes and selected_rr))
 if run:
