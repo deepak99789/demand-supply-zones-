@@ -589,8 +589,10 @@ def show_zone_popup(df: pd.DataFrame, z, ticker: str, interval: str, rr_target: 
     chart_end = min(len(df) - 1, max(int(z.end_bar), int(z.trigger_bar)) + 50)
     chart_df = df.iloc[chart_start:chart_end + 1].copy()
 
-    legin_idx = int(z.start_bar)
-    base_start = legin_idx + 1
+    # pattern_engine stores start_bar as the FIRST BASE candle index.
+    # The Leg-in candle is immediately before it; do not shift markers forward.
+    base_start = int(z.start_bar)
+    legin_idx = base_start - 1
     base_end = base_start + int(z.base_count) - 1
     legout_start = base_end + 1
     legout_end = int(z.trigger_bar)
