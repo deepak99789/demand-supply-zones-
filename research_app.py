@@ -97,30 +97,42 @@ if run:
                         errors.append({"market": market, "symbol": symbol, "timeframe": timeframe, "reason": note or "Insufficient candles"})
                         progress.progress(done / total, text=f"Scanning {symbol} · {timeframe}")
                         continue
-                    zones, trades, summaries = run_backtest(
-                        data, symbol, market, timeframe,
-                        rr_values=selected_rr, config=config, max_holding_bars=int(max_hold),
-                    )
-                    if not zones.empty:
-                        z = zones.copy()
-                        z.insert(0, "market", market)
-                        z.insert(1, "symbol", symbol)
-                        z.insert(2, "timeframe", timeframe)
-                        all_zone_frames.append(z)
-                    if not trades.empty:
-                        # Apply estimated round-trip cost in R units, without changing gross SL/TP labels.
-                        t = trades.copy()
-                        t["cost_bps"] = float(cost_bps)
-                        entry_prices = pd.to_numeric(t.get("entry", pd.Series(np.nan, index=t.index)), errors="coerce")
-                        widths = pd.to_numeric(t["zone_width"], errors="coerce")
-                        t["cost_r"] = np.where(
-                            entry_prices.notna() & widths.gt(0),
-                            (entry_prices.abs() * float(cost_bps) / 10000.0) / widths,
-                            0.0,
+                    if len(data) < 60:
+                        errors.append({"market": market, "symbol": symbol, "timeframe": timeframe, "reason": "Not enough candles for chronological 70/30 split"})
+                        progress.progress(done / total, text=f"Insufficient sample: {symbol} · {timeframe}")
+                        continue
+                    split_at = int(len(data) * 0.70)
+                    samples = [
+                        ("In-Sample (first 70%)", data.iloc[:split_at]),
+                        ("Out-of-Sample (last 30%)", data.iloc[split_at:]),
+                    ]
+                    for sample_name, sample_data in samples:
+                        zones, trades, _ = run_backtest(
+                            sample_data, symbol, market, timeframe,
+                            rr_values=selected_rr, config=config, max_holding_bars=int(max_hold),
                         )
-                        has_entry = t["entry_time"].notna()
-                        t.loc[has_entry, "r_multiple"] = t.loc[has_entry, "r_multiple"] - t.loc[has_entry, "cost_r"]
-                        all_trade_frames.append(t)
+                        if not zones.empty:
+                            z = zones.copy()
+                            z.insert(0, "sample", sample_name)
+                            z.insert(1, "market", market)
+                            z.insert(2, "symbol", symbol)
+                            z.insert(3, "timeframe", timeframe)
+                            all_zone_frames.append(z)
+                        if not trades.empty:
+                            # Apply estimated round-trip cost in R units, without changing gross SL/TP labels.
+                            t = trades.copy()
+                            t["sample"] = sample_name
+                            t["cost_bps"] = float(cost_bps)
+                            entry_prices = pd.to_numeric(t.get("entry", pd.Series(np.nan, index=t.index)), errors="coerce")
+                            widths = pd.to_numeric(t["zone_width"], errors="coerce")
+                            t["cost_r"] = np.where(
+                                entry_prices.notna() & widths.gt(0),
+                                (entry_prices.abs() * float(cost_bps) / 10000.0) / widths,
+                                0.0,
+                            )
+                            has_entry = t["entry_time"].notna()
+                            t.loc[has_entry, "r_multiple"] = t.loc[has_entry, "r_multiple"] - t.loc[has_entry, "cost_r"]
+                            all_trade_frames.append(t)
                     progress.progress(done / total, text=f"Scanned {symbol} · {timeframe}")
                 except Exception as exc:
                     errors.append({"market": market, "symbol": symbol, "timeframe": timeframe, "reason": str(exc)[:300]})
@@ -129,10 +141,10 @@ if run:
     trades_df = pd.concat(all_trade_frames, ignore_index=True) if all_trade_frames else pd.DataFrame()
     if not trades_df.empty:
         summary_rows = []
-        for (market, timeframe, pattern, rr), group in trades_df.groupby(["market", "timeframe", "pattern", "rr_target"]):
+        for (sample, market, timeframe, pattern, rr), group in trades_df.groupby(["sample", "market", "timeframe", "pattern", "rr_target"]):
             metrics = summarize_trades(group)
             summary_rows.append({
-                "market": market, "timeframe": timeframe, "pattern": pattern,
+                "sample": sample, "market": market, "timeframe": timeframe, "pattern": pattern,
                 "rr_target": rr, "zones_found": int(len(group.drop_duplicates(["symbol", "formation_time"]))),
                 **metrics,
             })
@@ -185,7 +197,7 @@ if results:
                 col.metric(pattern, "No trades")
             else:
                 col.metric(pattern, f"{row.iloc[0]['net_r']:.1f} R", f"{row.iloc[0]['win_rate_pct']:.1f}% win · {int(row.iloc[0]['trades'])} trades")
-        st.subheader("Four patterns — separate results")
+        st.subheader(f"Four patterns — {sample_for_view} — separate results")
         display = view.sort_values(["market", "timeframe", "pattern"])
         st.dataframe(display, use_container_width=True, hide_index=True)
         st.subheader("Pattern comparison")
