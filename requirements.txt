@@ -8,3 +8,4 @@ matplotlib>=3.7
 requests>=2.31
 reportlab>=4.0
 pandas-market-calendars>=4.4
+openpyxl>=3.1
