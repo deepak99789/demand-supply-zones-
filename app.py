@@ -424,6 +424,22 @@ with settings_box:
             help="Sirf wahi zones dikhao jinka legout candle count is value ke barabar ho.",
         )
 
+    # Net Win Ratio settings: editable per-target reward and per-stop-loss risk.
+    st.markdown("**🏆 Net Win Ratio Settings**")
+    net_c1, net_c2 = st.columns(2)
+    with net_c1:
+        sl_risk_pct = st.number_input(
+            "SL Risk (%)", min_value=0.0, max_value=100.0,
+            value=0.5, step=0.1,
+            help="Har SL Hit ke liye itna percentage minus hoga."
+        )
+    with net_c2:
+        target_reward_pct = st.number_input(
+            "Target Reward (%)", min_value=0.0, max_value=100.0,
+            value=1.5, step=0.1,
+            help="Har Target Hit ke liye itna percentage plus hoga."
+        )
+
     row2c_c1, row2c_c2, row2c_c3 = st.columns([1.2, 1.8, 1.5])
     with row2c_c1:
         max_base_count = st.selectbox("Max Base Candles", [1, 2, 3], index=2)
@@ -1265,15 +1281,18 @@ if "combo_results" in st.session_state:
     if picked_date_for_summary is not None:
         summary_title = f"### 📋 Final Summary — {picked_date_for_summary} ka data"
     st.markdown(summary_title)
-    resolved_total_all = total_sl_all + total_tp_all
-    overall_winrate = (total_tp_all / resolved_total_all * 100.0) if resolved_total_all else 0.0
+    overall_winrate = (total_tp_all * target_reward_pct) - (total_sl_all * sl_risk_pct)
     s1, s2, s3, s4, s5, s6 = st.columns(6)
     s1.metric("Total Zones Detected", total_zones_all)
     s2.metric("🟡 Fresh Zones", total_fresh_all)
     s3.metric("🔵 Active Zones", total_active_all)
     s4.metric("🔴 SL Hit", total_sl_all)
     s5.metric("🟢 Target Hit", total_tp_all)
-    s6.metric("🏆 Win Rate", f"{overall_winrate:.1f}%", help="Target Hit ÷ (Target Hit + SL Hit) × 100. Fresh/Active zones is not included.")
+    s6.metric(
+        "🏆 Net Win Ratio",
+        f"{overall_winrate:+.1f}%",
+        help=f"(Target Hit × {target_reward_pct:.1f}%) − (SL Hit × {sl_risk_pct:.1f}%). Fresh/Active zones excluded."
+    )
 
     dc = st.container()
     with dc:
@@ -1293,9 +1312,11 @@ if "combo_results" in st.session_state:
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("SL Hits", result.sl_count)
         c2.metric("TP Hits", result.tp_count)
-        total = result.sl_count + result.tp_count
-        winrate = (result.tp_count / total * 100) if total else 0
-        c3.metric("Win Rate", f"{winrate:.1f}%")
+        net_win_ratio = (result.tp_count * target_reward_pct) - (result.sl_count * sl_risk_pct)
+        c3.metric(
+            "Net Win Ratio", f"{net_win_ratio:+.1f}%",
+            help=f"(TP Hits × {target_reward_pct:.1f}%) − (SL Hits × {sl_risk_pct:.1f}%)."
+        )
         c4.metric("Zones Shown", f"{len(zones_filtered)} / {len(result.all_zones)}")
 
         # Keep Plotly available in the chart-rendering scope.
