@@ -231,7 +231,7 @@ def _max_drawdown(r_values: Iterable[float]) -> float:
 
 def summarize_trades(trades: pd.DataFrame) -> dict:
     if trades.empty:
-        return {"trades": 0, "wins": 0, "losses": 0, "win_rate_pct": np.nan,
+        return {"trades": 0, "wins": 0, "losses": 0, "timeouts": 0, "win_rate_pct": np.nan,
                 "net_r": 0.0, "profit_factor": np.nan, "expectancy_r": np.nan,
                 "max_drawdown_r": 0.0}
     closed = trades[trades["outcome"].isin(["TP", "SL", "TIME_EXIT"])].copy()
