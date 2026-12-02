@@ -178,7 +178,9 @@ if results:
         st.warning("No completed trades found for the selected universe and data window. Check data availability or relax the detection filters.")
     else:
         rr_for_view = st.selectbox("Show target", sorted(summary_df["rr_target"].dropna().unique().tolist()), index=0)
-        view = summary_df[summary_df["rr_target"] == rr_for_view].copy()
+        sample_options = summary_df["sample"].dropna().unique().tolist()
+        sample_for_view = st.selectbox("Evaluation sample", sample_options, index=sample_options.index("Out-of-Sample (last 30%)") if "Out-of-Sample (last 30%)" in sample_options else 0)
+        view = summary_df[(summary_df["rr_target"] == rr_for_view) & (summary_df["sample"] == sample_for_view)].copy()
         totals = view.groupby("pattern", as_index=False).agg(
             zones=("zones_found", "sum"),
             trades=("trades", "sum"),
