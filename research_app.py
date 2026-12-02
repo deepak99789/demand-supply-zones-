@@ -11,6 +11,10 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 
 from research_data import (
     TIMEFRAME_OPTIONS, INTRADAY_TIMEFRAMES, fetch_timeframe,
@@ -141,6 +145,7 @@ if run:
             summary_rows.append({
                 "sample": sample, "market": market, "timeframe": timeframe, "pattern": pattern,
                 "rr_target": rr, "zones_found": int(len(group.drop_duplicates(["symbol", "formation_time"]))),
+                "sample_quality": "Insufficient (<100 closed trades)" if metrics["trades"] < 100 else "100+ closed trades",
                 **metrics,
             })
         summary_df = pd.DataFrame(summary_rows)
@@ -228,6 +233,50 @@ if results:
         col.download_button(label, frame.to_csv(index=False).encode("utf-8"), filename, "text/csv", disabled=frame.empty)
     config_json = pd.Series(results["config"]).to_json(indent=2)
     st.download_button("Download run configuration", config_json, "backtest_config.json", "application/json")
+
+    # Multi-sheet Excel export for offline analysis.
+    excel_buffer = io.BytesIO()
+    with pd.ExcelWriter(excel_buffer, engine="openpyxl") as writer:
+        zones_df.to_excel(writer, sheet_name="Zones", index=False)
+        trades_df.to_excel(writer, sheet_name="Trades", index=False)
+        summary_df.to_excel(writer, sheet_name="Summary", index=False)
+        errors_df.to_excel(writer, sheet_name="Data Gaps", index=False)
+        pd.DataFrame([results["config"]]).to_excel(writer, sheet_name="Configuration", index=False)
+    st.download_button("Download complete Excel workbook", excel_buffer.getvalue(),
+                       "supply_demand_backtest.xlsx",
+                       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+    # Concise PDF report with the complete run's summary.
+    pdf_buffer = io.BytesIO()
+    doc = SimpleDocTemplate(pdf_buffer, pagesize=landscape(A4))
+    styles = getSampleStyleSheet()
+    story = [
+        Paragraph("Supply &amp; Demand Backtest Report", styles["Title"]),
+        Paragraph("RBR · DBR · RBD · DBD | Historical research only", styles["Normal"]),
+        Spacer(1, 12),
+        Paragraph("Configuration: " + str(results["config"]), styles["BodyText"]),
+        Spacer(1, 12),
+    ]
+    pdf_table = summary_df.head(150).copy()
+    if not pdf_table.empty:
+        pdf_table = pdf_table.replace([np.inf, -np.inf], np.nan).fillna("")
+        table_data = [list(pdf_table.columns)] + pdf_table.astype(str).values.tolist()
+        table = Table(table_data, repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#263648")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+            ("FONTSIZE", (0, 0), (-1, -1), 6),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]))
+        story.append(table)
+    story.extend([Spacer(1, 10), Paragraph(
+        "Limitations: provider data coverage, OHLC intrabar ambiguity, simplified fills and estimated costs can affect results. Out-of-sample historical performance does not guarantee future results.",
+        styles["BodyText"]
+    )])
+    doc.build(story)
+    st.download_button("Download PDF report", pdf_buffer.getvalue(),
+                       "supply_demand_backtest.pdf", "application/pdf")
 
 st.sidebar.divider()
 if st.sidebar.button("Clear cached market data"):
