@@ -32,6 +32,16 @@ FOREX_TICKERS = [
     "AUDCAD=X", "AUDCHF=X", "AUDNZD=X", "CADCHF=X", "NZDCAD=X", "NZDCHF=X",
 ]
 
+COMMODITY_TICKERS = [
+    "GC=F", "SI=F", "HG=F", "PL=F", "PA=F",
+    "CL=F", "BZ=F", "NG=F", "RB=F", "HO=F",
+    "ZC=F", "ZS=F", "ZW=F", "ZM=F", "ZL=F",
+    "CT=F", "SB=F", "KC=F", "CC=F",
+    "LE=F", "HE=F", "GF=F",
+]
+CRYPTO_TICKERS = ["BTC-USD"]
+FOREX_MARKET_TICKERS = FOREX_TICKERS + COMMODITY_TICKERS + CRYPTO_TICKERS
+
 st.set_page_config(page_title="Demand & Supply Dashboard", layout="wide")
 
 # ==========================================================================
@@ -259,22 +269,8 @@ MARKET_PRESETS = {
         ],
     },
     "💱 Forex": {
-        "suffix_hint": "28 standard pairs; free multi-source data",
-        "tickers": FOREX_TICKERS,
-    },
-    "🥇 Commodity": {
-        "suffix_hint": "e.g. GC=F (Gold), CL=F (Crude)",
-        "tickers": [
-            "GC=F", "SI=F", "HG=F", "PL=F", "PA=F",
-            "CL=F", "BZ=F", "NG=F", "RB=F", "HO=F",
-            "ZC=F", "ZS=F", "ZW=F", "ZM=F", "ZL=F",
-            "CT=F", "SB=F", "KC=F", "CC=F",
-            "LE=F", "HE=F", "GF=F",
-        ],
-    },
-    "🪙 Crypto": {
-        "suffix_hint": "e.g. BTC-USD",
-        "tickers": ["BTC-USD"],
+        "suffix_hint": "Forex pairs + Commodities + Crypto symbols",
+        "tickers": FOREX_MARKET_TICKERS,
     },
 }
 
@@ -873,7 +869,8 @@ def _resample_custom_timeframe(df: pd.DataFrame, ticker: str, interval: str) -> 
     out = out[["Open", "High", "Low", "Close"]].dropna().sort_index()
     idx = pd.DatetimeIndex(out.index)
 
-    if ticker in FOREX_TICKERS:
+    if ticker in FOREX_TICKERS or ticker in CRYPTO_TICKERS:
+        # Forex and crypto trade continuously; do not apply stock-market hours.
         tz_name, session_open, session_close, offset = "UTC", None, None, "0min"
     elif ticker.endswith((".NS", ".BO")):
         tz_name, session_open, session_close, offset = "Asia/Kolkata", "09:15", "15:30", "9h15min"
