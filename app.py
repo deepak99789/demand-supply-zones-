@@ -669,16 +669,18 @@ def show_zone_popup(df: pd.DataFrame, z, ticker: str, interval: str, rr_target: 
         annotation_text=f"TARGET ({rr_target:g}R)", annotation_position="top right",
     )
 
-    # Mark Leg-in, Base and Leg-out candles separately.
+    # Offset marker labels so Leg-in, Base and Leg-out remain readable.
+    label_offsets = {"LEG-IN": 1.003, "BASE": 1.008, "LEG-OUT": 1.013}
     def add_pattern_markers(first_idx, last_idx, label, color, symbol):
         first_idx = max(chart_start, int(first_idx))
         last_idx = min(chart_end, int(last_idx))
         if first_idx > last_idx:
             return
         ids = list(range(first_idx, last_idx + 1))
+        factor = label_offsets[label]
         marker_y = [
-            float(df["High"].iloc[k]) * 1.002 if not z.is_supply
-            else float(df["Low"].iloc[k]) * 0.998
+            float(df["High"].iloc[k]) * factor if not z.is_supply
+            else float(df["Low"].iloc[k]) * (2 - factor)
             for k in ids
         ]
         fig.add_trace(go.Scatter(
@@ -689,6 +691,7 @@ def show_zone_popup(df: pd.DataFrame, z, ticker: str, interval: str, rr_target: 
             text=[label] + [""] * (len(ids) - 1),
             textposition="top center" if not z.is_supply else "bottom center",
             marker=dict(color=color, size=10, symbol=symbol, line=dict(color="white", width=1)),
+            textfont=dict(size=10),
             hovertemplate=label + "<br>%{x}<br>Price: %{y:.6g}<extra></extra>",
         ))
 
@@ -697,14 +700,35 @@ def show_zone_popup(df: pd.DataFrame, z, ticker: str, interval: str, rr_target: 
     add_pattern_markers(legout_start, legout_end, "LEG-OUT", "#29b6f6", "diamond")
 
     fig.update_layout(
-        title=f"{ticker} · {interval} · {z.pattern_name} {zone_type} · {status}",
+        title=dict(
+            text=f"{ticker} · {interval} · {z.pattern_name} {zone_type} · {status}",
+            x=0,
+            xanchor="left",
+            y=0.98,
+            yanchor="top",
+        ),
         height=720,
         template="plotly_dark",
         xaxis_rangeslider_visible=False,
-        margin=dict(l=15, r=20, t=55, b=20),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+        margin=dict(l=15, r=20, t=105, b=35),
+        legend=dict(orientation="h", yanchor="top", y=1.0, xanchor="left", x=0),
         hovermode="x unified",
     )
+
+    # Indian cash-market intraday charts: hide weekends and closed-market hours.
+    is_indian_ticker = str(ticker).upper().endswith((".NS", ".BO"))
+    is_intraday = str(interval).lower() in {
+        "1m", "2m", "5m", "10m", "15m", "20m", "30m", "60m", "90m",
+        "75m", "125m", "2h", "4h",
+    }
+    if is_indian_ticker and is_intraday:
+        fig.update_xaxes(
+            rangebreaks=[
+                dict(bounds=["sat", "mon"]),
+                dict(bounds=[15.5, 9.25], pattern="hour"),
+            ]
+        )
+
     fig.update_xaxes(showgrid=True, gridcolor="rgba(128,128,128,0.18)")
     fig.update_yaxes(showgrid=True, gridcolor="rgba(128,128,128,0.18)")
     st.plotly_chart(fig, use_container_width=True, config={"displaylogo": False})
