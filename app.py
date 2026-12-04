@@ -669,18 +669,22 @@ def show_zone_popup(df: pd.DataFrame, z, ticker: str, interval: str, rr_target: 
         annotation_text=f"TARGET ({rr_target:g}R)", annotation_position="top right",
     )
 
-    # Offset marker labels so Leg-in, Base and Leg-out remain readable.
-    label_offsets = {"LEG-IN": 1.003, "BASE": 1.008, "LEG-OUT": 1.013}
+    # Use a small offset based on the visible chart price range, not a
+    # percentage of the instrument price (which is excessive for Forex).
+    visible_high = float(chart_df["High"].max())
+    visible_low = float(chart_df["Low"].min())
+    marker_step = max((visible_high - visible_low) * 0.008, abs(visible_high) * 0.00001)
+    label_offsets = {"LEG-IN": 1, "BASE": 2, "LEG-OUT": 3}
     def add_pattern_markers(first_idx, last_idx, label, color, symbol):
         first_idx = max(chart_start, int(first_idx))
         last_idx = min(chart_end, int(last_idx))
         if first_idx > last_idx:
             return
         ids = list(range(first_idx, last_idx + 1))
-        factor = label_offsets[label]
+        offset = marker_step * label_offsets[label]
         marker_y = [
-            float(df["High"].iloc[k]) * factor if not z.is_supply
-            else float(df["Low"].iloc[k]) * (2 - factor)
+            float(df["High"].iloc[k]) + offset if not z.is_supply
+            else float(df["Low"].iloc[k]) - offset
             for k in ids
         ]
         fig.add_trace(go.Scatter(
