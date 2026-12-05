@@ -1137,7 +1137,7 @@ if trigger_scan:
                     "df": df, "result": result, "period_used": period_used
                 }
     
-        progress.empty()
+    progress.empty()
 
     if not combo_results:
         st.error("Kisi bhi ticker/interval combination me data nahi mila.")
