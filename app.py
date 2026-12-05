@@ -913,7 +913,7 @@ def _resample_custom_timeframe(df: pd.DataFrame, ticker: str, interval: str) -> 
     return result.dropna()
 
 
-@st.cache_data(ttl=300, max_entries=32, show_spinner=False)
+@st.cache_data(ttl=300, max_entries=64, show_spinner=False)
 def fetch_data(tkr: str, itv: str, per: str) -> pd.DataFrame:
     if itv in CUSTOM_INTERVAL_MINUTES:
         # Yahoo and the shared Forex provider supply real 5-minute candles;
@@ -1011,130 +1011,133 @@ if trigger_scan:
         "candle_behind_legin": candle_behind_legin,
     }
 
-    with ThreadPoolExecutor(max_workers=6) as executor:
-        future_to_combo = {
-            executor.submit(fetch_data_smart, tkr, itv, period): (tkr, itv)
-            for tkr, itv in scan_jobs
-        }
-
-        for future in as_completed(future_to_combo):
-            tkr, itv = future_to_combo[future]
-            done += 1
-            progress.progress(
-                done / total_combos,
-                text=f"Fetched {done}/{total_combos}: {tkr} ({itv}) — detecting zones..."
-            )
-            try:
-                df, period_used = future.result()
-            except Exception:
-                df, period_used = pd.DataFrame(), None
-
-            if df.empty:
-                skipped.append(f"{tkr} [{itv}]")
-                continue
-            if period_used != period:
-                downgraded.append(f"{tkr} [{itv}] → {period_used}")
-
-            # Exclude the currently-forming candle, preserving existing scan behavior.
-            if len(df) > 1:
-                df = df.iloc[:-1].copy()
-
-            try:
-                if tr_atr_validation_on:
-                    from pattern_engine import detect_patterns, wilder_atr, track_zones
-
-                    detected = detect_patterns(
-                        df,
-                        base_count_filter=pipeline_kwargs["base_count_filter"],
-                        max_base_count=pipeline_kwargs["max_base_count"],
-                        proximal_method=pipeline_kwargs["proximal_method"],
-                        legin_body_min=pipeline_kwargs["legin_body_min"],
-                        base_body_max=pipeline_kwargs["base_body_max"],
-                        legout_body_min=pipeline_kwargs["legout_body_min"],
-                        base_range_max_legin=pipeline_kwargs["base_range_max_legin"],
-                        legin_to_base_range_ratio=pipeline_kwargs["legin_to_base_range_ratio"],
-                        legout_to_legin_range_ratio=pipeline_kwargs["legout_to_legin_range_ratio"],
-                        legout_must_respect_base_distal=pipeline_kwargs["legout_must_respect_base_distal"],
-                        legout_open_beyond_proximal_base_close=pipeline_kwargs["legout_open_beyond_proximal_base_close"],
-                        candle_behind_legin=pipeline_kwargs["candle_behind_legin"],
-                    )
-                    atr_values = wilder_atr(df, pipeline_kwargs["atr_length"])
-                    previous_close = df["Close"].shift(1)
-                    true_range = pd.concat(
-                        [
-                            df["High"] - df["Low"],
-                            (df["High"] - previous_close).abs(),
-                            (df["Low"] - previous_close).abs(),
-                        ],
-                        axis=1,
-                    ).max(axis=1)
-
-                    # Validate each detected pattern before zone tracking.
-                    pattern_flags = [
-                        "is_RBD", "is_DBD", "is_DBR", "is_RBR",
-                        "rbd_2base", "rbd_3base", "rbd_ext",
-                        "dbd_2base", "dbd_3base", "dbd_ext",
-                        "dbr_2base", "dbr_3base", "dbr_ext",
-                        "rbr_2base", "rbr_3base", "rbr_ext",
-                    ]
-                    for signal_idx in range(len(detected)):
-                        pattern_name = str(detected["selected_pattern"].iloc[signal_idx])
-                        if not pattern_name:
-                            continue
-                        base_count = int(detected["selected_base_count"].iloc[signal_idx])
-                        legout_count = int(detected["selected_legout_count"].iloc[signal_idx])
-                        first_legout_idx = signal_idx - legout_count + 1
-                        last_base_idx = first_legout_idx - 1
-                        first_base_idx = last_base_idx - base_count + 1
-                        legin_idx = first_base_idx - 1
-                        base_indices = range(first_base_idx, last_base_idx + 1)
-
-                        valid_indices = [legin_idx, first_legout_idx, *base_indices]
-                        valid = (
-                            legin_idx >= 0
-                            and first_legout_idx >= 0
-                            and all(
-                                pd.notna(true_range.iloc[k]) and pd.notna(atr_values.iloc[k])
-                                for k in valid_indices
-                            )
-                        )
-                        if valid:
-                            valid = all(
-                                float(atr_values.iloc[k]) > float(true_range.iloc[k])
-                                for k in base_indices
-                            )
-                        if valid:
-                            valid = (
-                                float(true_range.iloc[legin_idx]) > float(atr_values.iloc[legin_idx])
-                                and float(true_range.iloc[first_legout_idx]) > float(atr_values.iloc[first_legout_idx])
-                            )
-                        if not valid:
-                            for flag in pattern_flags:
-                                detected.iat[signal_idx, detected.columns.get_loc(flag)] = False
-                            detected.iat[signal_idx, detected.columns.get_loc("selected_base_count")] = 0
-                            detected.iat[signal_idx, detected.columns.get_loc("selected_legout_count")] = 0
-                            detected.iat[signal_idx, detected.columns.get_loc("selected_pattern")] = ""
-
-                    result = track_zones(
-                        detected,
-                        atr_values,
-                        pipeline_kwargs["atr_multiplier"],
-                        pipeline_kwargs["rr_target"],
-                        pipeline_kwargs["pre_entry_mult"],
-                        validation_checklist=pipeline_kwargs["validation_checklist"],
-                    )
-                else:
-                    from pattern_engine import run_full_pipeline
-                    result = run_full_pipeline(df, **pipeline_kwargs)
-            except Exception as exc:
-                skipped.append(f"{tkr} [{itv}] — detection error: {type(exc).__name__}")
-                continue
-
-            combo_results[(tkr, itv)] = {
-                "df": df, "result": result, "period_used": period_used
+    # Process small batches with only two download workers. This bounds queued
+    # futures and peak memory while keeping independent downloads concurrent.
+    for batch_start in range(0, total_combos, 10):
+        batch_jobs = scan_jobs[batch_start:batch_start + 10]
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_to_combo = {
+                executor.submit(fetch_data_smart, tkr, itv, period): (tkr, itv)
+                for tkr, itv in batch_jobs
             }
-
-    progress.empty()
+            for future in as_completed(future_to_combo):
+                tkr, itv = future_to_combo[future]
+                done += 1
+                progress.progress(
+                    done / total_combos,
+                    text=f"Fetched {done}/{total_combos}: {tkr} ({itv}) — detecting zones..."
+                )
+                try:
+                    df, period_used = future.result()
+                except Exception:
+                    df, period_used = pd.DataFrame(), None
+    
+                if df.empty:
+                    skipped.append(f"{tkr} [{itv}]")
+                    continue
+                if period_used != period:
+                    downgraded.append(f"{tkr} [{itv}] → {period_used}")
+    
+                # Exclude the currently-forming candle, preserving existing scan behavior.
+                if len(df) > 1:
+                    df = df.iloc[:-1].copy()
+    
+                try:
+                    if tr_atr_validation_on:
+                        from pattern_engine import detect_patterns, wilder_atr, track_zones
+    
+                        detected = detect_patterns(
+                            df,
+                            base_count_filter=pipeline_kwargs["base_count_filter"],
+                            max_base_count=pipeline_kwargs["max_base_count"],
+                            proximal_method=pipeline_kwargs["proximal_method"],
+                            legin_body_min=pipeline_kwargs["legin_body_min"],
+                            base_body_max=pipeline_kwargs["base_body_max"],
+                            legout_body_min=pipeline_kwargs["legout_body_min"],
+                            base_range_max_legin=pipeline_kwargs["base_range_max_legin"],
+                            legin_to_base_range_ratio=pipeline_kwargs["legin_to_base_range_ratio"],
+                            legout_to_legin_range_ratio=pipeline_kwargs["legout_to_legin_range_ratio"],
+                            legout_must_respect_base_distal=pipeline_kwargs["legout_must_respect_base_distal"],
+                            legout_open_beyond_proximal_base_close=pipeline_kwargs["legout_open_beyond_proximal_base_close"],
+                            candle_behind_legin=pipeline_kwargs["candle_behind_legin"],
+                        )
+                        atr_values = wilder_atr(df, pipeline_kwargs["atr_length"])
+                        previous_close = df["Close"].shift(1)
+                        true_range = pd.concat(
+                            [
+                                df["High"] - df["Low"],
+                                (df["High"] - previous_close).abs(),
+                                (df["Low"] - previous_close).abs(),
+                            ],
+                            axis=1,
+                        ).max(axis=1)
+    
+                        # Validate each detected pattern before zone tracking.
+                        pattern_flags = [
+                            "is_RBD", "is_DBD", "is_DBR", "is_RBR",
+                            "rbd_2base", "rbd_3base", "rbd_ext",
+                            "dbd_2base", "dbd_3base", "dbd_ext",
+                            "dbr_2base", "dbr_3base", "dbr_ext",
+                            "rbr_2base", "rbr_3base", "rbr_ext",
+                        ]
+                        for signal_idx in range(len(detected)):
+                            pattern_name = str(detected["selected_pattern"].iloc[signal_idx])
+                            if not pattern_name:
+                                continue
+                            base_count = int(detected["selected_base_count"].iloc[signal_idx])
+                            legout_count = int(detected["selected_legout_count"].iloc[signal_idx])
+                            first_legout_idx = signal_idx - legout_count + 1
+                            last_base_idx = first_legout_idx - 1
+                            first_base_idx = last_base_idx - base_count + 1
+                            legin_idx = first_base_idx - 1
+                            base_indices = range(first_base_idx, last_base_idx + 1)
+    
+                            valid_indices = [legin_idx, first_legout_idx, *base_indices]
+                            valid = (
+                                legin_idx >= 0
+                                and first_legout_idx >= 0
+                                and all(
+                                    pd.notna(true_range.iloc[k]) and pd.notna(atr_values.iloc[k])
+                                    for k in valid_indices
+                                )
+                            )
+                            if valid:
+                                valid = all(
+                                    float(atr_values.iloc[k]) > float(true_range.iloc[k])
+                                    for k in base_indices
+                                )
+                            if valid:
+                                valid = (
+                                    float(true_range.iloc[legin_idx]) > float(atr_values.iloc[legin_idx])
+                                    and float(true_range.iloc[first_legout_idx]) > float(atr_values.iloc[first_legout_idx])
+                                )
+                            if not valid:
+                                for flag in pattern_flags:
+                                    detected.iat[signal_idx, detected.columns.get_loc(flag)] = False
+                                detected.iat[signal_idx, detected.columns.get_loc("selected_base_count")] = 0
+                                detected.iat[signal_idx, detected.columns.get_loc("selected_legout_count")] = 0
+                                detected.iat[signal_idx, detected.columns.get_loc("selected_pattern")] = ""
+    
+                        result = track_zones(
+                            detected,
+                            atr_values,
+                            pipeline_kwargs["atr_multiplier"],
+                            pipeline_kwargs["rr_target"],
+                            pipeline_kwargs["pre_entry_mult"],
+                            validation_checklist=pipeline_kwargs["validation_checklist"],
+                        )
+                    else:
+                        from pattern_engine import run_full_pipeline
+                        result = run_full_pipeline(df, **pipeline_kwargs)
+                except Exception as exc:
+                    skipped.append(f"{tkr} [{itv}] — detection error: {type(exc).__name__}")
+                    continue
+    
+                combo_results[(tkr, itv)] = {
+                    "df": df, "result": result, "period_used": period_used
+                }
+    
+        progress.empty()
 
     if not combo_results:
         st.error("Kisi bhi ticker/interval combination me data nahi mila.")
@@ -1486,39 +1489,39 @@ if "combo_results" in st.session_state:
                 table_df = zone_df[zone_df["Start"].dt.date == picked_date]
                 st.caption(f"🗓️ Sirf **{picked_date}** ka result — **{len(table_df)}** zone(s) mile.")
 
-            # Click the TICKER button (for example GBPAUD=X) to open that zone's popup chart.
-            visible_columns = [
-                "Ticker", "Interval", "Pattern", "Type", "Base Count",
-                "Legout Count", "Start", "Proximal", "Distal", "Target", "Possible RR", "Status",
-            ]
-            column_widths = [1.15, 0.55, 0.55, 0.55, 0.45, 0.55, 1.25, 0.75, 0.75, 0.75, 0.75, 0.65]
-            header_cols = st.columns(column_widths)
-            for col, label in zip(header_cols, visible_columns):
-                col.markdown(f"**{label}**")
+            # Render the complete Zone Log as one native table instead of
+            # creating 12 Streamlit widgets for every row (very expensive for large scans).
+            display_df = table_df[visible_columns].copy()
+            st.dataframe(
+                display_df,
+                use_container_width=True,
+                hide_index=True,
+                height=min(650, max(220, 38 * (len(display_df) + 1))),
+            )
 
-            for display_row, (_, record) in enumerate(table_df.iterrows()):
-                row_cols = st.columns(column_widths)
-                selected_combo_key = record["_combo_key"]
-                selected_zone_index = int(record["_zone_index"])
-                selected_ticker = str(record["Ticker"])
-                selected_interval = str(record["Interval"])
-
-                chart_clicked = row_cols[0].button(
-                    f"📈 {selected_ticker}",
-                    key=f"zone_chart_{selected_ticker}_{selected_interval}_{selected_zone_index}_{display_row}",
-                    help="Click to open this zone's chart popup",
-                    use_container_width=True,
+            # Keep the single-zone chart preview without rendering a button per row.
+            chart_records = []
+            chart_labels = []
+            for _, record in table_df.iterrows():
+                label = (
+                    f"{record['Ticker']} [{record['Interval']}] · "
+                    f"{record['Pattern']} {record['Type']} · "
+                    f"{pd.Timestamp(record['Start']).strftime('%Y-%m-%d %H:%M')} · "
+                    f"#{int(record['_zone_index'])}"
                 )
+                chart_labels.append(label)
+                chart_records.append(record)
 
-                for col_idx, column_name in enumerate(visible_columns[1:], start=1):
-                    value = record[column_name]
-                    if column_name == "Start":
-                        value = pd.Timestamp(value).strftime("%Y-%m-%d %H:%M") if pd.notna(value) else "-"
-                    elif column_name in ("Proximal", "Distal", "Target"):
-                        value = f"{float(value):.6g}"
-                    row_cols[col_idx].write(str(value))
-
-                if chart_clicked:
+            if chart_labels:
+                selected_chart_label = st.selectbox(
+                    "📈 Zone Chart Preview — select a Zone Log row",
+                    chart_labels,
+                    key="zone_chart_preview_selection",
+                )
+                if st.button("Open Selected Zone Chart", key="open_selected_zone_chart"):
+                    selected_record = chart_records[chart_labels.index(selected_chart_label)]
+                    selected_combo_key = selected_record["_combo_key"]
+                    selected_zone_index = int(selected_record["_zone_index"])
                     selected_data = combo_results[selected_combo_key]
                     selected_zone = selected_data["result"].all_zones[selected_zone_index]
                     show_zone_popup(
@@ -1528,8 +1531,6 @@ if "combo_results" in st.session_state:
                         selected_combo_key[1],
                         float(st.session_state.get("rr_target", 3.0)),
                     )
-
-            st.caption("Chart popup kholne ke liye kisi bhi row mein ticker button (jaise GBPAUD=X) par click karein.")
 
             # ======================================================
             # 📆 CALENDAR SUMMARY — konsi date ko kitne zone (Fresh/
