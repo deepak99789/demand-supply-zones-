@@ -1491,6 +1491,11 @@ if "combo_results" in st.session_state:
 
             # Render the complete Zone Log as one native table instead of
             # creating 12 Streamlit widgets for every row (very expensive for large scans).
+            visible_columns = [
+                "Ticker", "Interval", "Pattern", "Type",
+                "Base Count", "Legout Count", "Start",
+                "Proximal", "Distal", "Target", "Possible RR", "Status",
+            ]
             display_df = table_df[visible_columns].copy()
             st.dataframe(
                 display_df,
