@@ -1497,45 +1497,42 @@ if "combo_results" in st.session_state:
                 "Proximal", "Distal", "Target", "Possible RR", "Status",
             ]
             display_df = table_df[visible_columns].copy()
-            st.dataframe(
+            st.caption("📌 Chart popup kholne ke liye Zone Log mein us symbol ki row par click karein.")
+            zone_table_event = st.dataframe(
                 display_df,
                 use_container_width=True,
                 hide_index=True,
                 height=min(650, max(220, 38 * (len(display_df) + 1))),
+                on_select="rerun",
+                selection_mode="single-row",
+                key="zone_log_table",
             )
 
-            # Keep the single-zone chart preview without rendering a button per row.
-            chart_records = []
-            chart_labels = []
-            for _, record in table_df.iterrows():
-                label = (
-                    f"{record['Ticker']} [{record['Interval']}] · "
-                    f"{record['Pattern']} {record['Type']} · "
-                    f"{pd.Timestamp(record['Start']).strftime('%Y-%m-%d %H:%M')} · "
-                    f"#{int(record['_zone_index'])}"
-                )
-                chart_labels.append(label)
-                chart_records.append(record)
-
-            if chart_labels:
-                selected_chart_label = st.selectbox(
-                    "📈 Zone Chart Preview — select a Zone Log row",
-                    chart_labels,
-                    key="zone_chart_preview_selection",
-                )
-                if st.button("Open Selected Zone Chart", key="open_selected_zone_chart"):
-                    selected_record = chart_records[chart_labels.index(selected_chart_label)]
-                    selected_combo_key = selected_record["_combo_key"]
-                    selected_zone_index = int(selected_record["_zone_index"])
-                    selected_data = combo_results[selected_combo_key]
-                    selected_zone = selected_data["result"].all_zones[selected_zone_index]
-                    show_zone_popup(
-                        selected_data["df"],
-                        selected_zone,
-                        selected_combo_key[0],
-                        selected_combo_key[1],
-                        float(st.session_state.get("rr_target", 3.0)),
+            # Row selection opens the matching zone chart in a popup. This keeps
+            # the table lightweight without creating a button for every result.
+            selected_rows = zone_table_event.selection.rows
+            if selected_rows:
+                selected_row_number = int(selected_rows[0])
+                if 0 <= selected_row_number < len(table_df):
+                    selected_record = table_df.iloc[selected_row_number]
+                    selected_identity = (
+                        selected_record["Ticker"],
+                        selected_record["Interval"],
+                        int(selected_record["_zone_index"]),
                     )
+                    if st.session_state.get("last_zone_popup_identity") != selected_identity:
+                        st.session_state["last_zone_popup_identity"] = selected_identity
+                        selected_combo_key = selected_record["_combo_key"]
+                        selected_zone_index = int(selected_record["_zone_index"])
+                        selected_data = combo_results[selected_combo_key]
+                        selected_zone = selected_data["result"].all_zones[selected_zone_index]
+                        show_zone_popup(
+                            selected_data["df"],
+                            selected_zone,
+                            selected_combo_key[0],
+                            selected_combo_key[1],
+                            float(st.session_state.get("rr_target", 3.0)),
+                        )
 
             # ======================================================
             # 📆 CALENDAR SUMMARY — konsi date ko kitne zone (Fresh/
