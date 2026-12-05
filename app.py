@@ -597,8 +597,9 @@ def show_zone_popup(df: pd.DataFrame, z, ticker: str, interval: str, rr_target: 
         st.warning("Is zone ke liye chart data available nahi hai.")
         return
 
-    chart_start = max(0, int(z.start_bar) - 50)
-    chart_end = min(len(df) - 1, max(int(z.end_bar), int(z.trigger_bar)) + 50)
+    # Keep the selected pattern prominent while retaining useful context.
+    chart_start = max(0, int(z.start_bar) - 30)
+    chart_end = min(len(df) - 1, max(int(z.end_bar), int(z.trigger_bar)) + 35)
     chart_df = df.iloc[chart_start:chart_end + 1].copy()
 
     # pattern_engine stores start_bar as the FIRST BASE candle index.
@@ -638,7 +639,7 @@ def show_zone_popup(df: pd.DataFrame, z, ticker: str, interval: str, rr_target: 
     ))
 
     # Shade the complete zone from the base candles to the end of the preview.
-    zone_color = "rgba(255, 82, 82, 0.20)" if z.is_supply else "rgba(0, 200, 120, 0.20)"
+    zone_color = "rgba(255, 82, 82, 0.12)" if z.is_supply else "rgba(0, 200, 120, 0.12)"
     zone_line = "#ff5252" if z.is_supply else "#00c878"
     fig.add_shape(
         type="rect",
@@ -652,18 +653,29 @@ def show_zone_popup(df: pd.DataFrame, z, ticker: str, interval: str, rr_target: 
     )
 
     # Price levels: proximal is entry; distal is stop-loss boundary.
-    fig.add_hline(
-        y=float(z.proximal), line_dash="dash", line_color="#00d4ff",
-        annotation_text="PROXIMAL / ENTRY", annotation_position="top left",
-    )
-    fig.add_hline(
-        y=float(z.distal), line_dash="dot", line_color="#ff9800",
-        annotation_text="DISTAL / STOP LOSS", annotation_position="bottom left",
-    )
-    fig.add_hline(
-        y=float(z.target), line_dash="dash", line_color="#7cfc00",
-        annotation_text=f"TARGET ({rr_target:g}R)", annotation_position="top right",
-    )
+    # Keep the price lines clean; put their labels in a fixed right-side stack
+    # so nearby Entry/SL levels never collide on low-volatility instruments.
+    fig.add_hline(y=float(z.proximal), line_dash="dash", line_color="#00d4ff",
+                  line_width=1.8)
+    fig.add_hline(y=float(z.distal), line_dash="dot", line_color="#ff9800",
+                  line_width=1.8)
+    fig.add_hline(y=float(z.target), line_dash="dash", line_color="#7cfc00",
+                  line_width=1.8)
+    level_labels = [
+        ("ENTRY / PROXIMAL", float(z.proximal), "#00d4ff"),
+        ("STOP LOSS / DISTAL", float(z.distal), "#ff9800"),
+        (f"TARGET ({rr_target:g}R)", float(z.target), "#7cfc00"),
+    ]
+    for label_index, (label_text, label_price, label_color) in enumerate(level_labels):
+        fig.add_annotation(
+            x=0.995, y=0.98 - label_index * 0.085,
+            xref="paper", yref="paper",
+            text=f"{label_text}  {label_price:.6g}",
+            showarrow=False, xanchor="right", yanchor="top",
+            font=dict(size=10, color=label_color),
+            bgcolor="rgba(20,20,20,0.88)", bordercolor=label_color,
+            borderwidth=1, borderpad=4,
+        )
 
     # Use a small offset based on the visible chart price range, not a
     # percentage of the instrument price (which is excessive for Forex).
@@ -686,12 +698,10 @@ def show_zone_popup(df: pd.DataFrame, z, ticker: str, interval: str, rr_target: 
         fig.add_trace(go.Scatter(
             x=[df.index[k] for k in ids],
             y=marker_y,
-            mode="markers+text",
+            mode="markers",
             name=label,
-            text=[label] + [""] * (len(ids) - 1),
-            textposition="top center" if not z.is_supply else "bottom center",
-            marker=dict(color=color, size=10, symbol=symbol, line=dict(color="white", width=1)),
-            textfont=dict(size=10),
+            marker=dict(color=color, size=10, symbol=symbol,
+                        line=dict(color="white", width=1)),
             hovertemplate=label + "<br>%{x}<br>Price: %{y:.6g}<extra></extra>",
         ))
 
@@ -707,11 +717,12 @@ def show_zone_popup(df: pd.DataFrame, z, ticker: str, interval: str, rr_target: 
             y=0.98,
             yanchor="top",
         ),
-        height=720,
+        height=680,
         template="plotly_dark",
         xaxis_rangeslider_visible=False,
         margin=dict(l=15, r=20, t=105, b=35),
-        legend=dict(orientation="h", yanchor="top", y=1.0, xanchor="left", x=0),
+        legend=dict(orientation="h", yanchor="top", y=1.0, xanchor="left", x=0,
+                     bgcolor="rgba(20,20,20,0.65)", font=dict(size=11)),
         hovermode="x unified",
     )
 
@@ -730,8 +741,11 @@ def show_zone_popup(df: pd.DataFrame, z, ticker: str, interval: str, rr_target: 
         )
 
     fig.update_xaxes(showgrid=True, gridcolor="rgba(128,128,128,0.18)")
-    fig.update_yaxes(showgrid=True, gridcolor="rgba(128,128,128,0.18)")
-    st.plotly_chart(fig, use_container_width=True, config={"displaylogo": False})
+    fig.update_yaxes(showgrid=True, gridcolor="rgba(128,128,128,0.18)",
+                      tickformat=".6g", title_text="Price", automargin=True)
+    fig.update_xaxes(title_text="Time", automargin=True)
+    st.plotly_chart(fig, use_container_width=True,
+                    config={"displaylogo": False, "scrollZoom": True})
 
     # --------------------------------------------------------------
     # FILTER DETAILS: calculate the exact candles used by this zone.
@@ -823,7 +837,7 @@ def show_zone_popup(df: pd.DataFrame, z, ticker: str, interval: str, rr_target: 
         st.dataframe(pd.DataFrame(detail_rows), use_container_width=True, hide_index=True)
 
     st.caption(
-        f"Chart window: 50 candles before the pattern and up to 50 candles after it. "
+        f"Chart window: 30 candles before the pattern and up to 35 candles after it. "
         f"Leg-in: {df.index[legin_idx]} · "
         f"Base candles: {z.base_count} · "
         f"Leg-out candles: {z.legout_count}"
