@@ -564,6 +564,30 @@ if auto_scan_on and AUTOREFRESH_AVAILABLE:
     st_autorefresh(interval=int(autoscan_interval * 1000), key="autoscan_timer")
 
 
+# ==========================================================================
+# 📊 FOREX RETAIL SENTIMENT (external live source; dashboard-only)
+# ==========================================================================
+if market == "💱 Forex":
+    with st.expander("📊 Forex Retail Sentiment — Long / Short by Broker", expanded=False):
+        st.caption(
+            "Live retail positioning aggregated from FXSSI's current ratio across "
+            "available brokers and reporting sources. Select instruments and compare "
+            "broker-wise Long% / Short%. This is sentiment context, not a trade signal."
+        )
+        st.components.v1.iframe(
+            "https://88forexbrokers.com/markets/positions/",
+            height=820,
+            scrolling=True,
+        )
+        st.caption(
+            "Source: 88 Forex Brokers · Data coverage and update time vary by instrument. "
+            "Positioning may be delayed or incomplete."
+        )
+        st.markdown(
+            "[Open the sentiment source in a new page](https://88forexbrokers.com/markets/positions/)"
+        )
+
+
 def resolve_status_filter(choice_list):
     if not choice_list or "All" in choice_list:
         return set(STATUS_LABELS.values())
