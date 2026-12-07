@@ -55,6 +55,9 @@ jobs:
 
       - name: 🔥 Commit & Push state atomically
         run: |
+          # Never wait for an interactive Git credential prompt in Actions.
+          export GIT_TERMINAL_PROMPT=0
+
           git config user.name "zone-scanner-bot"
           git config user.email "actions@github.com"
           
@@ -74,22 +77,32 @@ jobs:
             exit 0
           fi
           
-          # Commit and push atomically
+          # Commit and push with bounded network waits.
           echo "📤 New alerts found, committing..."
           git commit -m "🔔 Forex alerts [skip ci]"
           
-          # Retry logic for push - re-sync with remote before every attempt,
-          # since other scanners (india/us) may have pushed in the meantime
+          # Re-sync before each retry because other scanners may push meanwhile.
           for i in {1..5}; do
-            if git push origin main; then
+            echo "📤 Push attempt $i/5..."
+            if timeout --signal=TERM --kill-after=10s 60s git push origin main; then
               echo "✅ State pushed successfully"
               exit 0
             fi
-            echo "⚠️ Push attempt $i failed, pulling/rebasing before retry..."
-            git fetch origin main
-            git rebase origin/main || { echo "❌ Rebase conflict, aborting"; git rebase --abort; exit 1; }
+
+            echo "⚠️ Push attempt $i failed or timed out; fetching latest state..."
+            if ! timeout --signal=TERM --kill-after=10s 30s git fetch origin main; then
+              echo "⚠️ Fetch failed or timed out on attempt $i"
+              sleep $((RANDOM % 5 + 1))
+              continue
+            fi
+
+            if ! git rebase origin/main; then
+              echo "❌ Rebase conflict, aborting"
+              git rebase --abort
+              exit 1
+            fi
             sleep $((RANDOM % 5 + 1))
           done
           
-          echo "❌ Push failed after 3 attempts"
+          echo "❌ Push failed after 5 attempts"
           exit 1
