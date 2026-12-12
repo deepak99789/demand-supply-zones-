@@ -1120,8 +1120,8 @@ if trigger_scan:
                                 legout_tr = float(true_range.iloc[first_legout_idx])
                                 legin_tr = float(true_range.iloc[legin_idx])
                                 valid = (
-                                    legout_tr > legin_tr
-                                    and all(legin_tr > float(true_range.iloc[k]) for k in base_indices)
+                                    legout_tr >= legin_tr
+                                    and all(legin_tr >= float(true_range.iloc[k]) for k in base_indices)
                                 )
                             if not valid:
                                 for flag in pattern_flags:
