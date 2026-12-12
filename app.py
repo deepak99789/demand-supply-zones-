@@ -1440,7 +1440,7 @@ if "combo_results" in st.session_state:
                 return "0"
 
             entry = float(getattr(z, "entry_price", None) if getattr(z, "entry_price", None) is not None else z.proximal)
-            risk = abs(float(z.proximal) - float(z.distal))
+            risk = abs(entry - float(z.distal))
             if not math.isfinite(risk) or risk <= 0:
                 return "0"
 
