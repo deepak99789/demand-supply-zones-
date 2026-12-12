@@ -410,6 +410,82 @@ def _zone_from_demand_row(d: pd.DataFrame, i: int, atr_buffer: float) -> Zone:
     )
 
 
+
+def _track_zones_confirmation(d, rr_target):
+    """Track zones using closed-candle proximal confirmation and distal invalidation."""
+    n = len(d)
+    highs, lows = d["High"].to_numpy(dtype=float), d["Low"].to_numpy(dtype=float)
+    opens, closes = d["Open"].to_numpy(dtype=float), d["Close"].to_numpy(dtype=float)
+    active, all_zones, events = [], [], []
+    sl_count = tp_count = 0
+    seen_zones = set()
+    for i in range(n):
+        for is_supply, signal in (
+            (True, bool(d["is_RBD"].iloc[i] or d["is_DBD"].iloc[i])),
+            (False, bool(d["is_DBR"].iloc[i] or d["is_RBR"].iloc[i])),
+        ):
+            if not signal:
+                continue
+            z = _zone_from_supply_row(d, i, 0.0) if is_supply else _zone_from_demand_row(d, i, 0.0)
+            key = (z.pattern_name, round(float(z.proximal), 8), round(float(z.distal), 8))
+            if key in seen_zones:
+                continue
+            seen_zones.add(key)
+            z.target = float(z.proximal) + (-1 if is_supply else 1) * abs(float(z.proximal)-float(z.distal)) * float(rr_target)
+            z.trigger_bar = i
+            z.entry_price = None
+            active.append(z)
+            all_zones.append(z)
+            events.append({"bar": i, "type": "zone_found", "zone": z})
+
+        remaining = []
+        for z in active:
+            if i <= z.trigger_bar:
+                remaining.append(z)
+                continue
+            hi, lo, op, cl = highs[i], lows[i], opens[i], closes[i]
+            if not z.activated:
+                distal_touched = hi >= float(z.distal) if z.is_supply else lo <= float(z.distal)
+                if distal_touched:
+                    z.status, z.end_bar = "invalid", i
+                    events.append({"bar": i, "type": "invalidated", "zone": z})
+                    continue
+                touched = hi >= float(z.proximal) if z.is_supply else lo <= float(z.proximal)
+                if touched:
+                    confirmed = (cl < op and cl < float(z.proximal)) if z.is_supply else (cl > op and cl > float(z.proximal))
+                    if confirmed:
+                        z.entry_price = float(cl)
+                        risk = abs(z.entry_price - float(z.distal))
+                        if risk <= 0:
+                            z.status, z.end_bar = "invalid", i
+                            events.append({"bar": i, "type": "invalidated", "zone": z})
+                            continue
+                        z.activated = True
+                        z.target = z.entry_price + (-1 if z.is_supply else 1) * risk * float(rr_target)
+                        z.end_bar = i
+                        events.append({"bar": i, "type": "entered", "zone": z})
+                        remaining.append(z)
+                        continue
+                z.end_bar = i
+                remaining.append(z)
+                continue
+            sl_hit = hi >= float(z.distal) if z.is_supply else lo <= float(z.distal)
+            target_hit = lo <= float(z.target) if z.is_supply else hi >= float(z.target)
+            if sl_hit:
+                sl_count += 1
+                z.status, z.end_bar = "sl", i
+                events.append({"bar": i, "type": "sl_hit", "zone": z})
+            elif target_hit:
+                tp_count += 1
+                z.status, z.end_bar = "tp", i
+                events.append({"bar": i, "type": "tp_hit", "zone": z})
+            else:
+                z.end_bar = i
+                remaining.append(z)
+        active = remaining
+    return DetectionResult(df=d, all_zones=all_zones, sl_count=sl_count, tp_count=tp_count, events=events)
+
+
 def track_zones(
     d: pd.DataFrame,
     atr_series: pd.Series,
@@ -417,7 +493,10 @@ def track_zones(
     rr_target: float,
     pre_entry_mult: float,
     validation_checklist: bool = False,
+    confirmation_entry: bool = False,
 ) -> DetectionResult:
+    if confirmation_entry:
+        return _track_zones_confirmation(d, rr_target)
     n = len(d)
     active: List[Zone] = []
     all_zones: List[Zone] = []
@@ -570,6 +649,7 @@ def run_full_pipeline(
     legout_must_respect_base_distal: bool = False,
     legout_open_beyond_proximal_base_close: bool = False,
     candle_behind_legin: bool = False,
+    confirmation_entry: bool = False,
 ) -> DetectionResult:
     d = detect_patterns(
         df, base_count_filter=base_count_filter, proximal_method=proximal_method,
@@ -587,5 +667,6 @@ def run_full_pipeline(
     result = track_zones(
         d, atr_series, atr_multiplier, rr_target, pre_entry_mult,
         validation_checklist=validation_checklist,
+        confirmation_entry=confirmation_entry,
     )
     return result
