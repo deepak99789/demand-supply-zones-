@@ -414,6 +414,7 @@ def _zone_from_demand_row(d: pd.DataFrame, i: int, atr_buffer: float) -> Zone:
 def _track_zones_confirmation(d, rr_target, validation_checklist=False):
     """Track zones using closed-candle proximal confirmation and distal invalidation."""
     n = len(d)
+    confirmation_rr = 3.0
     highs, lows = d["High"].to_numpy(dtype=float), d["Low"].to_numpy(dtype=float)
     opens, closes = d["Open"].to_numpy(dtype=float), d["Close"].to_numpy(dtype=float)
     active, all_zones, events = [], [], []
@@ -433,7 +434,7 @@ def _track_zones_confirmation(d, rr_target, validation_checklist=False):
             if key in seen_zones:
                 continue
             seen_zones.add(key)
-            z.target = float(z.proximal) + (-1 if is_supply else 1) * abs(float(z.proximal)-float(z.distal)) * float(rr_target)
+            z.target = float(z.proximal) + (-1 if is_supply else 1) * abs(float(z.proximal)-float(z.distal)) * confirmation_rr
             z.trigger_bar = i
             z.entry_price = None
             active.append(z)
@@ -463,7 +464,7 @@ def _track_zones_confirmation(d, rr_target, validation_checklist=False):
                             events.append({"bar": i, "type": "invalidated", "zone": z})
                             continue
                         z.activated = True
-                        z.target = z.entry_price + (-1 if z.is_supply else 1) * risk * float(rr_target)
+                        z.target = z.entry_price + (-1 if z.is_supply else 1) * risk * confirmation_rr
                         z.end_bar = i
                         events.append({"bar": i, "type": "entered", "zone": z})
                         remaining.append(z)
