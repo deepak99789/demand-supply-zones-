@@ -411,7 +411,7 @@ def _zone_from_demand_row(d: pd.DataFrame, i: int, atr_buffer: float) -> Zone:
 
 
 
-def _track_zones_confirmation(d, rr_target):
+def _track_zones_confirmation(d, rr_target, validation_checklist=False):
     """Track zones using closed-candle proximal confirmation and distal invalidation."""
     n = len(d)
     highs, lows = d["High"].to_numpy(dtype=float), d["Low"].to_numpy(dtype=float)
@@ -425,6 +425,8 @@ def _track_zones_confirmation(d, rr_target):
             (False, bool(d["is_DBR"].iloc[i] or d["is_RBR"].iloc[i])),
         ):
             if not signal:
+                continue
+            if validation_checklist and not _validate_legin_legout(d, i, is_supply=is_supply):
                 continue
             z = _zone_from_supply_row(d, i, 0.0) if is_supply else _zone_from_demand_row(d, i, 0.0)
             key = (z.pattern_name, round(float(z.proximal), 8), round(float(z.distal), 8))
@@ -496,7 +498,7 @@ def track_zones(
     confirmation_entry: bool = False,
 ) -> DetectionResult:
     if confirmation_entry:
-        return _track_zones_confirmation(d, rr_target)
+        return _track_zones_confirmation(d, rr_target, validation_checklist=validation_checklist)
     n = len(d)
     active: List[Zone] = []
     all_zones: List[Zone] = []
