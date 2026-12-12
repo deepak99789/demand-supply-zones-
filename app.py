@@ -442,11 +442,11 @@ with settings_box:
     with row2c_c2:
         proximal_method = st.selectbox("Zone Boundary", ["Wick to Wick", "Wick to Body"], index=0)
     with row2c_c3:
-        tr_atr_validation_on = st.checkbox(
-            "TR/ATR Validation", value=False,
+        tr_validation_on = st.checkbox(
+            "TR Validation", value=False,
             help=(
-                "ON: Har Base candle ka ATR > TR hona chahiye; "
-                "Leg-in aur first Leg-out candle ka TR > ATR hona chahiye."
+                "ON: First Leg-out candle ka True Range > Leg-in candle ka True Range "
+                "> har Base candle ka True Range hona chahiye."
             ),
         )
 
@@ -1057,7 +1057,7 @@ if trigger_scan:
                     df = df.iloc[:-1].copy()
     
                 try:
-                    if tr_atr_validation_on:
+                    if tr_validation_on:
                         from pattern_engine import detect_patterns, wilder_atr, track_zones
     
                         detected = detect_patterns(
@@ -1110,20 +1110,15 @@ if trigger_scan:
                             valid = (
                                 legin_idx >= 0
                                 and first_legout_idx >= 0
-                                and all(
-                                    pd.notna(true_range.iloc[k]) and pd.notna(atr_values.iloc[k])
-                                    for k in valid_indices
-                                )
+                                and all(pd.notna(true_range.iloc[k]) for k in valid_indices)
                             )
                             if valid:
-                                valid = all(
-                                    float(atr_values.iloc[k]) > float(true_range.iloc[k])
-                                    for k in base_indices
-                                )
-                            if valid:
+                                # Required order: first Leg-out TR > Leg-in TR > every Base candle TR.
+                                legout_tr = float(true_range.iloc[first_legout_idx])
+                                legin_tr = float(true_range.iloc[legin_idx])
                                 valid = (
-                                    float(true_range.iloc[legin_idx]) > float(atr_values.iloc[legin_idx])
-                                    and float(true_range.iloc[first_legout_idx]) > float(atr_values.iloc[first_legout_idx])
+                                    legout_tr > legin_tr
+                                    and all(legin_tr > float(true_range.iloc[k]) for k in base_indices)
                                 )
                             if not valid:
                                 for flag in pattern_flags:
@@ -1168,7 +1163,7 @@ if trigger_scan:
     st.session_state["rr_target"] = rr_target
     st.session_state["validation_checklist_on"] = validation_checklist_on
     st.session_state["scan_candle_behind_legin"] = candle_behind_legin
-    st.session_state["scan_tr_atr_validation"] = tr_atr_validation_on
+    st.session_state["scan_tr_validation"] = tr_validation_on
     st.session_state["scan_legin_base_range_filter"] = legin_base_range_filter
     st.session_state["scan_validation_checklist"] = validation_checklist_on
     st.session_state["scan_legout_open_filter"] = legout_open_beyond_proximal_base_close
