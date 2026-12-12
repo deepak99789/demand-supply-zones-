@@ -88,6 +88,7 @@ STATUS_LABELS = {
     "Active Zone": "ACTIVE",
     "SL Zone": "SL",
     "Target Zone": "TARGET",
+    "Invalid Zone": "INVALID",
 }
 
 # ==========================================================================
@@ -300,7 +301,7 @@ with settings_box:
     with row1_c3:
         status_choice = st.multiselect(
             "🎯 Zone Status Filter",
-            options=["All", "Fresh Zone", "Active Zone", "SL Zone", "Target Zone"],
+            options=["All", "Fresh Zone", "Active Zone", "SL Zone", "Target Zone", "Invalid Zone"],
             default=["All"],
         )
     # Market-specific timeframe choices requested for the dashboard.
@@ -398,6 +399,10 @@ with settings_box:
     with row2_c3:
         atr_multiplier = st.number_input("ATR Multiplier", min_value=0.0, value=0.35, step=0.05)
     with row2_c4:
+        entry_mode = st.selectbox(
+            "Entry Mode", ["Default", "Confirmation Entry"], index=0,
+            help="Default: existing entry logic. Confirmation: zone-touch candle must close beyond proximal in the correct color; distal touch invalidates the zone."
+        )
         rr_choice = st.selectbox(
             "Risk:Reward",
             ["1:1", "1:2", "1:3", "1:4", "1:5", "Custom"],
@@ -582,6 +587,8 @@ def zone_display_status(z) -> str:
         return "SL"
     if z.status == "tp":
         return "TARGET"
+    if z.status == "invalid":
+        return "INVALID"
     return "FRESH" if not z.activated else "ACTIVE"
 
 
@@ -1010,6 +1017,7 @@ if trigger_scan:
         "atr_length": atr_length,
         "atr_multiplier": atr_multiplier,
         "rr_target": rr_target,
+        "confirmation_entry": entry_mode == "Confirmation Entry",
         "pre_entry_mult": pre_entry_mult,
         "base_count_filter": base_count_filter,
         "validation_checklist": validation_checklist_on,
@@ -1134,6 +1142,7 @@ if trigger_scan:
                             pipeline_kwargs["rr_target"],
                             pipeline_kwargs["pre_entry_mult"],
                             validation_checklist=pipeline_kwargs["validation_checklist"],
+                            confirmation_entry=pipeline_kwargs["confirmation_entry"],
                         )
                     else:
                         from pattern_engine import run_full_pipeline
@@ -1430,7 +1439,7 @@ if "combo_results" in st.session_state:
             if last_bar < first_bar:
                 return "0"
 
-            entry = float(z.proximal)
+            entry = float(getattr(z, "entry_price", None) if getattr(z, "entry_price", None) is not None else z.proximal)
             risk = abs(float(z.proximal) - float(z.distal))
             if not math.isfinite(risk) or risk <= 0:
                 return "0"
@@ -1478,6 +1487,7 @@ if "combo_results" in st.session_state:
                     "Start": normalize_ts(d.index[z.start_bar]),
                     "Proximal": round(z.proximal, 4),
                     "Distal": round(z.distal, 4),
+                    "Entry": round(float(getattr(z, "entry_price", None) if getattr(z, "entry_price", None) is not None else z.proximal), 4),
                     "Target": round(z.target, 4),
                     "Possible RR": possible_rr_label(d, z),
                     "Status": zone_display_status(z),
@@ -1503,7 +1513,7 @@ if "combo_results" in st.session_state:
             visible_columns = [
                 "Ticker", "Interval", "Pattern", "Type",
                 "Base Count", "Legout Count", "Start",
-                "Proximal", "Distal", "Target", "Possible RR", "Status",
+                "Proximal", "Distal", "Entry", "Target", "Possible RR", "Status",
             ]
             display_df = table_df[visible_columns].copy()
             st.caption("📌 Chart popup kholne ke liye Zone Log mein us symbol ki row par click karein.")
