@@ -399,10 +399,6 @@ with settings_box:
     with row2_c3:
         atr_multiplier = st.number_input("ATR Multiplier", min_value=0.0, value=0.35, step=0.05)
     with row2_c4:
-        entry_mode = st.selectbox(
-            "Entry Mode", ["Default", "Confirmation Entry"], index=0,
-            help="Default: existing entry logic. Confirmation: zone-touch candle must close beyond proximal in the correct color; distal touch invalidates the zone."
-        )
         rr_choice = st.selectbox(
             "Risk:Reward",
             ["1:1", "1:2", "1:3", "1:4", "1:5", "Custom"],
@@ -1017,7 +1013,6 @@ if trigger_scan:
         "atr_length": atr_length,
         "atr_multiplier": atr_multiplier,
         "rr_target": rr_target,
-        "confirmation_entry": entry_mode == "Confirmation Entry",
         "pre_entry_mult": pre_entry_mult,
         "base_count_filter": base_count_filter,
         "validation_checklist": validation_checklist_on,
@@ -1142,7 +1137,6 @@ if trigger_scan:
                             pipeline_kwargs["rr_target"],
                             pipeline_kwargs["pre_entry_mult"],
                             validation_checklist=pipeline_kwargs["validation_checklist"],
-                            confirmation_entry=pipeline_kwargs["confirmation_entry"],
                         )
                     else:
                         from pattern_engine import run_full_pipeline
