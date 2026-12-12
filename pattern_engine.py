@@ -437,6 +437,7 @@ def _track_zones_confirmation(d, rr_target, validation_checklist=False):
             z.target = float(z.proximal) + (-1 if is_supply else 1) * abs(float(z.proximal)-float(z.distal)) * confirmation_rr
             z.trigger_bar = i
             z.entry_price = None
+            z.touched_zone = False
             active.append(z)
             all_zones.append(z)
             events.append({"bar": i, "type": "zone_found", "zone": z})
@@ -455,6 +456,8 @@ def _track_zones_confirmation(d, rr_target, validation_checklist=False):
                     continue
                 touched = hi >= float(z.proximal) if z.is_supply else lo <= float(z.proximal)
                 if touched:
+                    z.touched_zone = True
+                if z.touched_zone:
                     confirmed = (cl < op and cl < float(z.proximal)) if z.is_supply else (cl > op and cl > float(z.proximal))
                     if confirmed:
                         z.entry_price = float(cl)
