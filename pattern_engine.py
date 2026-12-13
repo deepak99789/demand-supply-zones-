@@ -426,8 +426,10 @@ def track_zones(
     tp_count = 0
     events = []
 
-    highs = d["High"].values
-    lows = d["Low"].values
+    highs = d["High"].to_numpy(dtype=float)
+    lows = d["Low"].to_numpy(dtype=float)
+    opens = d["Open"].to_numpy(dtype=float)
+    closes = d["Close"].to_numpy(dtype=float)
 
     # 🔥 STRONG DUPLICATE DETECTION - 0.5 tolerance
     seen_zones = {}  # key -> (proximal, distal)
@@ -452,16 +454,14 @@ def track_zones(
                 round(float(z.proximal), 8),
                 round(float(z.distal), 8),
             )
-            if duplicate_key in seen_zones:
-                continue
-            seen_zones[duplicate_key] = (z.proximal, z.distal)
-            
-            risk = z.distal - z.proximal
-            z.target = z.proximal - risk * rr_target
-            z.trigger_bar = i
-            active.append(z)
-            all_zones.append(z)
-            events.append({"bar": i, "type": "zone_found", "zone": z})
+            if duplicate_key not in seen_zones:
+                seen_zones[duplicate_key] = (z.proximal, z.distal)
+                risk = z.distal - z.proximal
+                z.target = z.proximal - risk * rr_target
+                z.trigger_bar = i
+                active.append(z)
+                all_zones.append(z)
+                events.append({"bar": i, "type": "zone_found", "zone": z})
 
         demand_signal = bool(d["is_DBR"].iloc[i] or d["is_RBR"].iloc[i])
         if demand_signal and validation_checklist and not _validate_legin_legout(d, i, is_supply=False):
@@ -478,16 +478,14 @@ def track_zones(
                 round(float(z.proximal), 8),
                 round(float(z.distal), 8),
             )
-            if duplicate_key in seen_zones:
-                continue
-            seen_zones[duplicate_key] = (z.proximal, z.distal)
-            
-            risk = z.proximal - z.distal
-            z.target = z.proximal + risk * rr_target
-            z.trigger_bar = i
-            active.append(z)
-            all_zones.append(z)
-            events.append({"bar": i, "type": "zone_found", "zone": z})
+            if duplicate_key not in seen_zones:
+                seen_zones[duplicate_key] = (z.proximal, z.distal)
+                risk = z.proximal - z.distal
+                z.target = z.proximal + risk * rr_target
+                z.trigger_bar = i
+                active.append(z)
+                all_zones.append(z)
+                events.append({"bar": i, "type": "zone_found", "zone": z})
 
         # 2) update every currently active zone
         still_active = []
@@ -506,10 +504,23 @@ def track_zones(
                     pre_hit = True
 
             if not z.activated:
-                if z.is_supply and hi > z.proximal and lo <= z.proximal:
-                    entered = True
-                elif (not z.is_supply) and lo < z.proximal and hi >= z.proximal:
-                    entered = True
+                # Entry is activated on an inclusive proximal touch/cross.
+                # Also account for a gap through the proximal between candles.
+                prev_close = closes[i - 1] if i > 0 else np.nan
+                if z.is_supply:
+                    entered = (
+                        hi >= z.proximal and lo <= z.proximal
+                    ) or (
+                        np.isfinite(prev_close) and prev_close < z.proximal
+                        and opens[i] >= z.proximal
+                    )
+                else:
+                    entered = (
+                        lo <= z.proximal and hi >= z.proximal
+                    ) or (
+                        np.isfinite(prev_close) and prev_close > z.proximal
+                        and opens[i] <= z.proximal
+                    )
 
             if z.activated or entered:
                 if z.is_supply:
