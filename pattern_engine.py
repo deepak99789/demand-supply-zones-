@@ -513,12 +513,12 @@ def track_zones(
 
             if z.activated or entered:
                 if z.is_supply:
-                    if hi > z.distal:
+                    if hi >= z.distal:
                         sl_hit = True
                     elif lo <= z.target:
                         target_hit = True
                 else:
-                    if lo < z.distal:
+                    if lo <= z.distal:
                         sl_hit = True
                     elif hi >= z.target:
                         target_hit = True
