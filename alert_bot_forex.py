@@ -232,9 +232,10 @@ def main():
                                            base_range_max_legin=True,
                                            legin_to_base_range_ratio=1.0,
                                            legout_to_legin_range_ratio=1.0,
-                                           legin_body_min=60.0,
+                                           legin_body_min=65.0,
                                            base_body_max=55.0,
-                                           legout_body_min=65.0)
+                                           legout_body_min=65.0,
+                                           candle_behind_legin=True)
             except Exception as e:
                 logger.error(f"❌ Error: {e}")
                 continue
