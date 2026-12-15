@@ -526,12 +526,16 @@ def track_zones(
                 if z.is_supply:
                     if hi >= z.distal:
                         sl_hit = True
-                    elif lo <= z.target:
+                    # Do not count target on the candle that first activates
+                    # entry: OHLC cannot prove whether target was touched
+                    # before or after the proximal entry within that candle.
+                    elif z.activated and lo <= z.target:
                         target_hit = True
                 else:
                     if lo <= z.distal:
                         sl_hit = True
-                    elif hi >= z.target:
+                    # Target is eligible only from a candle after activation.
+                    elif z.activated and hi >= z.target:
                         target_hit = True
 
             if pre_hit:
