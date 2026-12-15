@@ -55,7 +55,7 @@ ATR_LENGTH = 14
 ATR_MULTIPLIER = 0.35
 RR_TARGET = 3.0
 PRE_ENTRY_MULT = 1.5
-BASE_COUNT_FILTER = "All"
+BASE_COUNT_FILTER = "1"
 MAX_BASE_COUNT = 3
 PROXIMAL_METHOD = "Wick to Wick"
 ONLY_LATEST_BAR = True
@@ -204,7 +204,9 @@ def main():
                                            max_base_count=MAX_BASE_COUNT,
                                            proximal_method=PROXIMAL_METHOD,
                                            base_range_max_legin=True,
-                                           legout_must_respect_base_distal=True)
+                                           legout_must_respect_base_distal=True,
+                                           legin_body_min=65.0,
+                                           candle_behind_legin=False)
             except Exception as e:
                 logger.error(f"❌ Error: {e}")
                 continue
