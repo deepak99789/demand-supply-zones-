@@ -251,10 +251,16 @@ def load_nse_all_stock_tickers():
         "Referer": "https://www.nseindia.com/",
     }
     try:
-        response = requests.get(NSE_EQUITY_MASTER_URL, headers=headers, timeout=(10, 25))
+        session = requests.Session()
+        # NSE archive downloads may reject a direct request without homepage cookies.
+        session.get("https://www.nseindia.com/", headers=headers, timeout=(8, 15))
+        response = session.get(NSE_EQUITY_MASTER_URL, headers=headers, timeout=(10, 25))
         response.raise_for_status()
-        equity = pd.read_csv(io.BytesIO(response.content), encoding="latin1")
-        equity.columns = [str(col).strip().upper() for col in equity.columns]
+        equity = pd.read_csv(io.BytesIO(response.content), encoding="utf-8-sig")
+        equity.columns = [
+            str(col).replace("\ufeff", "").replace("ï»¿", "").strip().upper()
+            for col in equity.columns
+        ]
 
         if "SYMBOL" not in equity.columns or "SERIES" not in equity.columns:
             raise ValueError("NSE equity CSV me SYMBOL/SERIES columns nahi mile.")
