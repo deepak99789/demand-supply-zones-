@@ -13,6 +13,7 @@ import math
 import datetime as dt
 import time
 import gc
+import requests
 from alert_common import ALERT_ICONS
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -235,6 +236,56 @@ NIFTY_500 = [
     "ZENTEC.NS", "ZENSARTECH.NS", "ZYDUSLIFE.NS", "ZYDUSWELL.NS", "ECLERX.NS",
 ]
 # ==========================================================================
+
+# ==========================================================================
+# COMPLETE NSE EQUITY UNIVERSE (refreshed once per day)
+# ==========================================================================
+NSE_EQUITY_MASTER_URL = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv"
+
+@st.cache_data(ttl=86400, max_entries=2, show_spinner=False)
+def load_nse_all_stock_tickers():
+    """Load current NSE EQ-series shares and convert them to Yahoo Finance symbols."""
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36",
+        "Accept": "text/csv,application/octet-stream,*/*",
+        "Referer": "https://www.nseindia.com/",
+    }
+    try:
+        response = requests.get(NSE_EQUITY_MASTER_URL, headers=headers, timeout=(10, 25))
+        response.raise_for_status()
+        equity = pd.read_csv(io.BytesIO(response.content), encoding="latin1")
+        equity.columns = [str(col).strip().upper() for col in equity.columns]
+
+        if "SYMBOL" not in equity.columns or "SERIES" not in equity.columns:
+            raise ValueError("NSE equity CSV me SYMBOL/SERIES columns nahi mile.")
+
+        equity["SYMBOL"] = equity["SYMBOL"].astype(str).str.strip().str.upper()
+        equity["SERIES"] = equity["SERIES"].astype(str).str.strip().str.upper()
+        equity = equity[equity["SERIES"] == "EQ"]
+
+        # Exclude common non-company instruments included in NSE's Equity segment.
+        name_col = next((col for col in ("NAME OF COMPANY", "NAME", "COMPANY NAME")
+                         if col in equity.columns), None)
+        if name_col:
+            non_stock = equity[name_col].astype(str).str.upper().str.contains(
+                r"\bETF\b|EXCHANGE TRADED FUND|\bREIT\b|REAL ESTATE INVESTMENT TRUST|"
+                r"\bINVIT\b|INFRASTRUCTURE INVESTMENT TRUST|MUTUAL FUND|SOVEREIGN GOLD BOND",
+                regex=True, na=False,
+            )
+            equity = equity[~non_stock]
+
+        symbols = equity["SYMBOL"]
+        symbols = symbols[symbols.str.fullmatch(r"[A-Z0-9&._-]+", na=False)]
+        tickers = sorted({f"{symbol}.NS" for symbol in symbols if symbol and symbol != "NAN"})
+        if not tickers:
+            raise ValueError("NSE CSV se koi valid EQ stock symbol nahi mila.")
+        return tickers, None
+    except Exception as exc:
+        return list(NIFTY_500), str(exc)
+
+
+NSE_ALL_STOCK_TICKERS, NSE_ALL_STOCK_ERROR = load_nse_all_stock_tickers()
+
 # 🔥 MARKET PRESETS - NIFTY 50, NIFTY 100, NIFTY 500 ADDED
 # ==========================================================================
 
@@ -250,6 +301,10 @@ MARKET_PRESETS = {
     "🇮🇳 NIFTY 500": {
         "suffix_hint": "e.g. RELIANCE.NS, TCS.NS",
         "tickers": NIFTY_500,
+    },
+    "🇮🇳 NIFTY ALL STOCK": {
+        "suffix_hint": "All available NSE EQ-series stocks (ETF/REIT/InvIT excluded)",
+        "tickers": NSE_ALL_STOCK_TICKERS,
     },
     "🇺🇸 US Stocks / Index": {
         "suffix_hint": "e.g. AAPL, TSLA, ^GSPC, ^DJI",
@@ -298,6 +353,10 @@ with settings_box:
             disabled=select_all_tickers,
             help=preset["suffix_hint"],
         )
+        if market == "🇮🇳 NIFTY ALL STOCK":
+            st.caption(f"📊 Available NSE stocks: {len(preset['tickers']):,} · NSE list daily refresh hoti hai.")
+            if NSE_ALL_STOCK_ERROR:
+                st.warning("NSE ki live list abhi load nahi hui; filhaal NIFTY 500 fallback list use ho rahi hai. " + str(NSE_ALL_STOCK_ERROR)[:180])
     with row1_c3:
         status_choice = st.multiselect(
             "🎯 Zone Status Filter",
@@ -305,7 +364,11 @@ with settings_box:
             default=["All"],
         )
     # Market-specific timeframe choices requested for the dashboard.
-    if market in ("🇮🇳 NIFTY 50", "🇮🇳 NIFTY 100", "🇮🇳 NIFTY 500"):
+    if market == "🇮🇳 NIFTY ALL STOCK":
+        market_interval_options = INDIA_INTERVAL_OPTIONS
+        # Start with Daily to avoid tens of thousands of jobs on a full-universe scan.
+        default_interval_selection = ["1d"]
+    elif market in ("🇮🇳 NIFTY 50", "🇮🇳 NIFTY 100", "🇮🇳 NIFTY 500"):
         market_interval_options = INDIA_INTERVAL_OPTIONS
         default_interval_selection = INDIA_INTERVAL_OPTIONS
     elif market == "🇺🇸 US Stocks / Index":
