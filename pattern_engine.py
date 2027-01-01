@@ -272,6 +272,11 @@ def detect_patterns(
                 if not base_valid:
                     continue
 
+                # Optional scanner-specific minimum: first leg-out range relative to base.
+                # A value of 3.0 means the first leg-out must be at least 3x the base range.
+                if legout_to_base_range_ratio > 0 and first_legout_range < base_range * float(legout_to_base_range_ratio):
+                    continue
+
                 # Telegram rule: first leg-out open is pattern-specific.
                 # DBR/RBD: open must remain inside the leg-in High-Low range.
                 # RBR: allow an upside gap of at most one leg-in range.
@@ -669,6 +674,7 @@ def run_full_pipeline(
     base_range_max_legin: bool = True,
     legin_to_base_range_ratio: float = 1.0,
     legout_to_legin_range_ratio: float = 1.0,
+    legout_to_base_range_ratio: float = 0.0,
     legin_body_min: float = 60.0,
     base_body_max: float = 55.0,
     legout_body_min: float = 65.0,
@@ -685,6 +691,7 @@ def run_full_pipeline(
         max_base_count=max_base_count, base_range_max_legin=base_range_max_legin,
         legin_to_base_range_ratio=legin_to_base_range_ratio,
         legout_to_legin_range_ratio=legout_to_legin_range_ratio,
+        legout_to_base_range_ratio=legout_to_base_range_ratio,
         legin_body_min=legin_body_min,
         base_body_max=base_body_max,
         legout_body_min=legout_body_min,
