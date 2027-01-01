@@ -215,6 +215,9 @@ def fetch_smart(tkr: str, itv: str, requested_period: str, custom_source_cache=N
         return resample_custom_timeframe(base_df.copy(), tkr, itv)
 
     yf_interval = get_yf_interval(itv)
+    # Monthly candles need a longer history to detect meaningful zones.
+    if itv == "1mo":
+        requested_period = "10y"
     idx = PERIOD_LADDER.index(requested_period) if requested_period in PERIOD_LADDER else 0
     for cand in [PERIOD_LADDER[i] for i in range(idx, -1, -1)]:
         try:
