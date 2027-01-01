@@ -9,6 +9,8 @@ import json
 import datetime as dt
 import logging
 import time
+import io
+import requests
 
 from scanner_fetch import iter_symbol_frames
 
@@ -229,6 +231,64 @@ def fetch_smart(tkr: str, itv: str, requested_period: str, custom_source_cache=N
     return pd.DataFrame()
 
 
+def load_india_universe():
+    """Return NSE EQ symbols split into NIFTY 100 and the remaining NSE stocks."""
+    headers = {
+        "User-Agent": "Mozilla/5.0",
+        "Accept": "text/csv,*/*",
+        "Referer": "https://www.nseindia.com/",
+    }
+    try:
+        session = requests.Session()
+        session.headers.update(headers)
+        equity_url = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv"
+        nifty100_url = "https://nsearchives.nseindia.com/content/indices/ind_nifty100list.csv"
+        equity_response = session.get(equity_url, timeout=25)
+        equity_response.raise_for_status()
+        index_response = session.get(nifty100_url, timeout=25)
+        index_response.raise_for_status()
+
+        equities = pd.read_csv(io.BytesIO(equity_response.content))
+        index = pd.read_csv(io.BytesIO(index_response.content))
+        equities.columns = equities.columns.str.strip().str.upper()
+        index.columns = index.columns.str.strip().str.upper()
+        if not {"SYMBOL", "SERIES"}.issubset(equities.columns) or "SYMBOL" not in index.columns:
+            raise ValueError("Unexpected NSE constituent CSV columns")
+
+        all_symbols = set(
+            equities.loc[equities["SERIES"].astype(str).str.strip().eq("EQ"), "SYMBOL"]
+            .dropna().astype(str).str.strip()
+        )
+        nifty100_symbols = set(index["SYMBOL"].dropna().astype(str).str.strip())
+        all_symbols = {x for x in all_symbols if x and x.upper() != "SYMBOL"}
+        nifty100_symbols &= all_symbols
+        core = sorted(f"{x}.NS" for x in nifty100_symbols)
+        other = sorted(f"{x}.NS" for x in (all_symbols - nifty100_symbols))
+        if not core or not other:
+            raise ValueError("NSE universe returned an empty NIFTY 100 or other-stock group")
+        logger.info("📚 NSE universe loaded: %d NIFTY 100 + %d other EQ stocks", len(core), len(other))
+        return core, other
+    except Exception as exc:
+        logger.exception("NSE universe download failed; using existing built-in ticker list: %s", exc)
+        # Safe fallback: retain the previous scanner universe and its existing timeframes.
+        return list(dict.fromkeys(TICKERS)), []
+
+
+def iter_india_symbol_frames(core_tickers, other_tickers, fetcher, period, custom_source_cache):
+    """Keep the existing India intervals for NIFTY 100; HTF-only for all others."""
+    if core_tickers:
+        yield from iter_symbol_frames(
+            core_tickers, INDIA_INTERVALS, fetcher, period, custom_source_cache,
+            max_workers=4,
+        )
+    if other_tickers:
+        htf_intervals = ["2h", "1d", "1wk", "1mo"]
+        yield from iter_symbol_frames(
+            other_tickers, htf_intervals, fetcher, period, custom_source_cache,
+            max_workers=4,
+        )
+
+
 def load_state() -> set:
     if os.path.exists(STATE_FILE):
         try:
@@ -284,11 +344,12 @@ def main():
     global RUN_CACHE
     RUN_CACHE = set()
     
+    core_tickers, other_tickers = load_india_universe()
+
     logger.info("=" * 60)
-    logger.info("🇮🇳 NIFTY 500 SCANNER STARTED (REAL DATA)")
-    logger.info(f"📊 Total Symbols: {len(TICKERS)}")
-    logger.info(f"📊 Total Timeframes: {len(INTERVALS)}")
-    logger.info(f"📌 Timeframes: {INTERVALS}")
+    logger.info("🇮🇳 INDIA NSE SCANNER STARTED (REAL DATA)")
+    logger.info("📊 NIFTY 100: %d symbols | Existing timeframes: %s", len(core_tickers), INDIA_INTERVALS)
+    logger.info("📊 Other NSE EQ: %d symbols | HTF timeframes: %s", len(other_tickers), ["2h", "1d", "1wk", "1mo"])
     logger.info("=" * 60)
     
     if not BOT_TOKEN or not CHAT_ID:
@@ -307,11 +368,10 @@ def main():
 
     custom_source_cache = {}
 
-    for tkr, ticker_frames in iter_symbol_frames(
-        TICKERS, INTERVALS, fetch_smart, PERIOD, custom_source_cache,
-        max_workers=4,
+    for tkr, ticker_frames in iter_india_symbol_frames(
+        core_tickers, other_tickers, fetch_smart, PERIOD, custom_source_cache,
     ):
-        for itv in INTERVALS:
+        for itv in ticker_frames:
             logger.info(f"\n📊 Scanning {tkr} [{itv}]...")
             
             df = ticker_frames[itv]
@@ -435,9 +495,11 @@ def main():
     report_ledger.save()
     
     logger.info("\n" + "=" * 60)
-    logger.info("📊 NIFTY 500 SCAN COMPLETE (REAL DATA)")
-    logger.info(f"  • Symbols: {len(TICKERS)}")
-    logger.info(f"  • Timeframes: {len(INTERVALS)}")
+    logger.info("📊 INDIA NSE SCAN COMPLETE (REAL DATA)")
+    logger.info(f"  • NIFTY 100 symbols: {len(core_tickers)}")
+    logger.info(f"  • Other NSE EQ symbols: {len(other_tickers)}")
+    logger.info(f"  • NIFTY 100 timeframes: {len(INDIA_INTERVALS)}")
+    logger.info("  • Other-stock HTF timeframes: 4")
     logger.info(f"  • Zones found: {total_zones}")
     logger.info(f"  • New alerts sent: {new_count}")
     logger.info("=" * 60)
